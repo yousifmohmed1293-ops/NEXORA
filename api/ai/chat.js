@@ -1,4 +1,6 @@
 
+import { randomUUID } from "node:crypto";
+
 import {
   adminDb,
   verifyUser
@@ -7,6 +9,165 @@ import {
 import {
   checkPlatformAccess
 } from "../_lib/access.js";
+
+async function reservePoints(uid, requestId) {
+  const userRef = adminDb.collection("users").doc(uid);
+  const settingsRef = adminDb
+    .collection("settings")
+    .doc("tools");
+
+  const ledgerRef = adminDb
+    .collection("pointsLedger")
+    .doc(`ai_${requestId}`);
+
+  const [settingsSnapshot] = await Promise.all([
+    settingsRef.get()
+  ]);
+
+  const tools = settingsSnapshot.exists
+    ? settingsSnapshot.data().items || []
+    : [];
+
+  const aiTool = tools.find(
+    (item) => item.id === "ai-chat"
+  );
+
+  if (!aiTool || aiTool.enabled !== true) {
+    throw new Error("AI_TOOL_NOT_CONFIGURED");
+  }
+
+  const cost = aiTool.isFree === true
+    ? 0
+    : aiTool.pointsCost;
+
+  if (!Number.isSafeInteger(cost) || cost < 0) {
+    throw new Error("INVALID_AI_COST");
+  }
+
+  return adminDb.runTransaction(async (transaction) => {
+    const userSnapshot = await transaction.get(userRef);
+
+    if (!userSnapshot.exists) {
+      throw new Error("PROFILE_NOT_FOUND");
+    }
+
+    const profile = userSnapshot.data();
+
+    if (profile.status === "suspended") {
+      throw new Error("ACCOUNT_SUSPENDED");
+    }
+
+    const currentPoints = profile.points ?? 0;
+
+    if (
+      !Number.isSafeInteger(currentPoints) ||
+      currentPoints < 0
+    ) {
+      throw new Error("INVALID_BALANCE");
+    }
+
+    if (currentPoints < cost) {
+      throw new Error("INSUFFICIENT_POINTS");
+    }
+
+    const newBalance = currentPoints - cost;
+
+    if (cost > 0) {
+      transaction.update(userRef, {
+        points: newBalance,
+        updatedAt: new Date()
+      });
+    }
+
+    transaction.create(ledgerRef, {
+      uid,
+      type: "ai_usage",
+      points: -cost,
+      balanceAfter: newBalance,
+      status: "pending",
+      requestId,
+      createdAt: new Date()
+    });
+
+    return {
+      cost,
+      newBalance,
+      ledgerRef,
+      userRef
+    };
+  });
+}
+
+async function refundPoints(charge) {
+  if (!charge) return;
+
+  const {
+    cost,
+    ledgerRef,
+    userRef
+  } = charge;
+
+  await adminDb.runTransaction(async (transaction) => {
+    const ledgerSnapshot = await transaction.get(ledgerRef);
+
+    if (
+      !ledgerSnapshot.exists ||
+      ledgerSnapshot.data().status !== "pending"
+    ) {
+      return;
+    }
+
+    if (cost > 0) {
+      const userSnapshot = await transaction.get(userRef);
+
+      if (!userSnapshot.exists) {
+        throw new Error("PROFILE_NOT_FOUND");
+      }
+
+      const currentPoints = userSnapshot.data().points ?? 0;
+
+      if (
+        !Number.isSafeInteger(currentPoints) ||
+        currentPoints < 0 ||
+        !Number.isSafeInteger(currentPoints + cost)
+      ) {
+        throw new Error("INVALID_BALANCE");
+      }
+
+      const newBalance = currentPoints + cost;
+
+      transaction.update(userRef, {
+        points: newBalance,
+        updatedAt: new Date()
+      });
+
+      const refundRef = adminDb
+        .collection("pointsLedger")
+        .doc(`refund_${ledgerRef.id}`);
+
+      transaction.create(refundRef, {
+        uid: ledgerSnapshot.data().uid,
+        type: "ai_refund",
+        points: cost,
+        balanceAfter: newBalance,
+        requestId: ledgerSnapshot.data().requestId,
+        createdAt: new Date()
+      });
+    }
+
+    transaction.update(ledgerRef, {
+      status: "refunded",
+      refundedAt: new Date()
+    });
+  });
+}
+
+async function completeCharge(charge) {
+  await charge.ledgerRef.update({
+    status: "completed",
+    completedAt: new Date()
+  });
+}
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -27,25 +188,10 @@ export default async function handler(req, res) {
 
   if (!allowed) return;
 
+  let charge = null;
+
   try {
     const user = await verifyUser(req);
-
-    const profile = await adminDb
-      .collection("users")
-      .doc(user.uid)
-      .get();
-
-    if (!profile.exists) {
-      return res.status(404).json({
-        error: "Complete your profile first"
-      });
-    }
-
-    if (profile.data().status === "suspended") {
-      return res.status(403).json({
-        error: "ACCOUNT_SUSPENDED"
-      });
-    }
 
     const { message, history = [] } = req.body || {};
 
@@ -81,6 +227,13 @@ export default async function handler(req, res) {
         error: "AI service is not configured"
       });
     }
+
+    const requestId = randomUUID();
+
+    charge = await reservePoints(
+      user.uid,
+      requestId
+    );
 
     const input = [
       ...history.map((item) => ({
@@ -119,8 +272,11 @@ export default async function handler(req, res) {
     if (!response.ok) {
       console.error("AI provider error:", result);
 
+      await refundPoints(charge);
+      charge = null;
+
       return res.status(502).json({
-        error: "AI provider request failed"
+        error: "AI provider request failed. Points were refunded."
       });
     }
 
@@ -133,22 +289,74 @@ export default async function handler(req, res) {
       .trim();
 
     if (!answer) {
+      await refundPoints(charge);
+      charge = null;
+
       return res.status(502).json({
-        error: "The AI returned an empty response"
+        error: "The AI returned an empty response. Points were refunded."
       });
     }
+
+    await completeCharge(charge);
+
+    const chargedPoints = charge.cost;
+    charge = null;
 
     return res.status(200).json({
       success: true,
       answer,
-      responseId: result.id || null
+      responseId: result.id || null,
+      chargedPoints
     });
 
   } catch (error) {
     console.error("NEXORA AI error:", error);
 
-    return res.status(500).json({
-      error: "Unable to process your message"
+    if (charge) {
+      try {
+        await refundPoints(charge);
+      } catch (refundError) {
+        console.error("AI refund error:", refundError);
+      }
+    }
+
+    const errors = {
+      AI_TOOL_NOT_CONFIGURED: [
+        503,
+        "أداة المحادثة غير مضافة أو غير مفعّلة في لوحة التحكم."
+      ],
+      INVALID_AI_COST: [
+        500,
+        "إعداد تكلفة المحادثة غير صحيح."
+      ],
+      PROFILE_NOT_FOUND: [
+        404,
+        "حساب المستخدم غير جاهز."
+      ],
+      ACCOUNT_SUSPENDED: [
+        403,
+        "حسابك موقوف."
+      ],
+      INVALID_BALANCE: [
+        400,
+        "رصيد النقاط غير صالح."
+      ],
+      INSUFFICIENT_POINTS: [
+        402,
+        "رصيدك من النقاط لا يكفي لإرسال الرسالة."
+      ],
+      UNAUTHORIZED: [
+        401,
+        "يجب تسجيل الدخول أولاً."
+      ]
+    };
+
+    const known = errors[error.message];
+
+    return res.status(known ? known[0] : 500).json({
+      error: known
+        ? known[1]
+        : "تعذر معالجة رسالتك حاليًا."
     });
   }
 }
