@@ -16,6 +16,8 @@ import Home from "./pages/Home.jsx";
 import Browser from "./pages/Browser.jsx";
 import Chat from "./pages/Chat.jsx";
 
+import { createUserProfile } from "./services/profileService.js";
+
 import "./styles.css";
 
 function LoadingScreen() {
@@ -29,37 +31,64 @@ function LoadingScreen() {
   );
 }
 
-function ProtectedPage({ children, user, loading }) {
-  if (loading) return <LoadingScreen />;
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  return children;
-}
-
 function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState("");
 
   useEffect(() => {
     if (!auth) {
-      setUser(null);
       setLoading(false);
+      setProfileError("Firebase is not configured.");
       return;
     }
 
     const unsubscribe = onAuthStateChanged(
       auth,
-      (currentUser) => {
+      async (currentUser) => {
         setUser(currentUser);
-        setLoading(false);
+        setProfileError("");
+
+        if (!currentUser) {
+          setLoading(false);
+          return;
+        }
+
+        setLoading(true);
+
+        try {
+          await createUserProfile();
+        } catch (error) {
+          console.error("Profile setup error:", error);
+          setProfileError(
+            "تعذر تجهيز حسابك. حاول تسجيل الخروج والدخول مرة أخرى."
+          );
+        } finally {
+          setLoading(false);
+        }
       }
     );
 
     return unsubscribe;
   }, []);
+
+  if (profileError) {
+    return (
+      <div className="nexora-loading">
+        <h2>NEXORA</h2>
+        <p>{profileError}</p>
+        <button onClick={() => auth?.signOut?.()}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  function protectedPage(page) {
+    if (loading) return <LoadingScreen />;
+    if (!user) return <Navigate to="/login" replace />;
+    return page;
+  }
 
   return (
     <BrowserRouter>
@@ -77,29 +106,17 @@ function App() {
 
         <Route
           path="/"
-          element={
-            <ProtectedPage user={user} loading={loading}>
-              <Home />
-            </ProtectedPage>
-          }
+          element={protectedPage(<Home />)}
         />
 
         <Route
           path="/browser"
-          element={
-            <ProtectedPage user={user} loading={loading}>
-              <Browser />
-            </ProtectedPage>
-          }
+          element={protectedPage(<Browser />)}
         />
 
         <Route
           path="/chat"
-          element={
-            <ProtectedPage user={user} loading={loading}>
-              <Chat />
-            </ProtectedPage>
-          }
+          element={protectedPage(<Chat />)}
         />
 
         <Route
