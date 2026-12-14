@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from "react";
 
 import {
@@ -62,6 +63,61 @@ const defaultBranding = {
   primaryColor: "#A855F7",
   secondaryColor: "#00D4FF"
 };
+
+const cardStyle = {
+  background: "#11172a",
+  border: "1px solid #28344d",
+  borderRadius: 15,
+  padding: 17,
+  marginBottom: 14
+};
+
+const buttonStyle = {
+  border: "1px solid #454568",
+  borderRadius: 9,
+  padding: "10px 13px",
+  background: "#20233b",
+  color: "white",
+  cursor: "pointer",
+  margin: 3,
+  fontSize: 13
+};
+
+const inputStyle = {
+  width: "100%",
+  boxSizing: "border-box",
+  padding: 12,
+  margin: "8px 0 14px",
+  borderRadius: 9,
+  border: "1px solid #38425b",
+  background: "#090e1c",
+  color: "white",
+  fontSize: 14
+};
+
+function formatDate(value) {
+  if (!value) return "—";
+
+  const date = value?.toDate
+    ? value.toDate()
+    : new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleString("ar-EG");
+}
+
+function statusLabel(status) {
+  const labels = {
+    pending: "قيد المراجعة",
+    approved: "مقبول",
+    rejected: "مرفوض",
+    active: "نشط",
+    suspended: "موقوف"
+  };
+
+  return labels[status] || status || "—";
+}
 
 export default function Admin() {
   const [section, setSection] = useState("overview");
@@ -133,6 +189,27 @@ export default function Admin() {
     dailyLimit: "0"
   });
 
+  function notify(message) {
+    setNotice(message);
+    setError("");
+  }
+
+  async function saveAudit(action, targetId = "", details = "") {
+    try {
+      const { default: api } = await import(
+        "../services/apiClient.js"
+      );
+
+      await api.post("/admin/audit", {
+        action,
+        targetId,
+        details
+      });
+    } catch {
+      // لا نلغي العملية الأساسية إذا تعذر تسجيل السجل.
+    }
+  }
+
   async function loadDashboard() {
     setLoading(true);
     setError("");
@@ -172,12 +249,14 @@ export default function Admin() {
     }
 
     if (p.status === "fulfilled") {
+      const saved = p.value.settings || {};
+
       setSettings({
         ...defaultSettings,
-        ...(p.value.settings || {}),
+        ...saved,
         announcement: {
           ...defaultSettings.announcement,
-          ...(p.value.settings?.announcement || {})
+          ...(saved.announcement || {})
         }
       });
     }
@@ -191,7 +270,9 @@ export default function Admin() {
     }
 
     if (pm.status === "fulfilled") {
-      setPaymentMethods(pm.value.settings?.methods || []);
+      setPaymentMethods(
+        pm.value.settings?.methods || []
+      );
     }
 
     if (b.status === "fulfilled") {
@@ -216,7 +297,9 @@ export default function Admin() {
     if (failed.length === results.length) {
       setError("تعذر تحميل بيانات لوحة التحكم.");
     } else if (failed.length > 0) {
-      setError("بعض الأقسام لم يتم تحميلها. حاول تحديث البيانات.");
+      setError(
+        "بعض الأقسام لم يتم تحميلها. حاول تحديث البيانات."
+      );
     }
 
     setLoading(false);
@@ -238,7 +321,8 @@ export default function Admin() {
 
         setAuthorized(false);
         setError(
-          err.message || "ليس لديك صلاحية دخول لوحة التحكم."
+          err.message ||
+          "ليس لديك صلاحية دخول لوحة التحكم."
         );
         setLoading(false);
       }
@@ -251,11 +335,6 @@ export default function Admin() {
     };
   }, []);
 
-  function notify(message) {
-    setNotice(message);
-    setError("");
-  }
-
   async function runAction(callback, successMessage) {
     setBusy(true);
     setError("");
@@ -266,47 +345,108 @@ export default function Admin() {
       notify(successMessage);
       await loadDashboard();
     } catch (err) {
-      setError(err.message || "تعذر تنفيذ العملية.");
+      setError(
+        err.message || "تعذر تنفيذ العملية."
+      );
     } finally {
       setBusy(false);
     }
   }
 
-  async function saveAudit(action, targetId = "", details = "") {
-    try {
-      const { default: api } = await import("../services/apiClient.js");
-      await api.post("/admin/audit", {
-        action,
-        targetId,
-        details
-      });
-    } catch {
-      // فشل تسجيل السجل لا يلغي العملية الأساسية.
+  function field(label, value, onChange, type = "text") {
+    return (
+      <label
+        style={{
+          display: "block",
+          color: "#cbd5ec"
+        }}
+      >
+        {label}
+        <input
+          style={inputStyle}
+          type={type}
+          value={value ?? ""}
+          onChange={(event) =>
+            onChange(event.target.value)
+          }
+        />
+      </label>
+    );
+  }
+
+  function toggle(label, checked, onChange) {
+    return (
+      <label
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 9,
+          margin: "12px 0",
+          color: "#d7e0f4"
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={checked === true}
+          onChange={(event) =>
+            onChange(event.target.checked)
+          }
+        />
+        {label}
+      </label>
+    );
+  }
+
+  function removeItem(setter, id, label) {
+    if (!window.confirm(`هل تريد حذف ${label}؟`)) {
+      return;
     }
+
+    setter((old) =>
+      old.filter((item) => item.id !== id)
+    );
+
+    notify(
+      "تم الحذف من القائمة. احفظ التغييرات لتأكيده."
+    );
   }
 
   async function handleUser(uid, action) {
-    const label = action === "suspend" ? "تعليق" : "تفعيل";
+    const label =
+      action === "suspend" ? "تعليق" : "تفعيل";
 
-    if (!window.confirm(`هل تريد ${label} هذا الحساب؟`)) return;
+    if (!window.confirm(
+      `هل تريد ${label} هذا الحساب؟`
+    )) return;
 
     await runAction(async () => {
       await manageUser(uid, action);
+
       await saveAudit(
-        action === "suspend" ? "تعليق مستخدم" : "تفعيل مستخدم",
+        action === "suspend"
+          ? "تعليق مستخدم"
+          : "تفعيل مستخدم",
         uid
       );
     }, "تم تحديث حالة الحساب.");
   }
 
   async function handlePoints(orderId, decision) {
-    const label = decision === "approve" ? "الموافقة" : "الرفض";
+    const label =
+      decision === "approve" ? "الموافقة" : "الرفض";
 
-    if (!window.confirm(`هل تريد ${label} طلب النقاط؟`)) return;
+    if (!window.confirm(
+      `هل تريد ${label} طلب النقاط؟`
+    )) return;
 
     await runAction(async () => {
       await reviewPointsOrder(orderId, decision);
-      await saveAudit("مراجعة طلب نقاط", orderId, decision);
+
+      await saveAudit(
+        "مراجعة طلب نقاط",
+        orderId,
+        decision
+      );
     },
     decision === "approve"
       ? "تمت الموافقة وإضافة النقاط."
@@ -314,13 +454,21 @@ export default function Admin() {
   }
 
   async function handleSubscription(id, action) {
-    const label = action === "approve" ? "الموافقة" : "الرفض";
+    const label =
+      action === "approve" ? "الموافقة" : "الرفض";
 
-    if (!window.confirm(`هل تريد ${label} طلب الاشتراك؟`)) return;
+    if (!window.confirm(
+      `هل تريد ${label} طلب الاشتراك؟`
+    )) return;
 
     await runAction(async () => {
       await reviewSubscription(id, action);
-      await saveAudit("مراجعة اشتراك", id, action);
+
+      await saveAudit(
+        "مراجعة اشتراك",
+        id,
+        action
+      );
     },
     action === "approve"
       ? "تمت الموافقة على الاشتراك."
@@ -330,6 +478,22 @@ export default function Admin() {
   async function handleCreateCodes(event) {
     event.preventDefault();
 
+    const points = Number(codePoints);
+    const quantity = Number(codeQuantity);
+
+    if (
+      !Number.isSafeInteger(points) ||
+      points < 1 ||
+      !Number.isSafeInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 100
+    ) {
+      setError(
+        "أدخل عدد نقاط صحيحًا وعدد أكواد من 1 إلى 100."
+      );
+      return;
+    }
+
     setBusy(true);
     setError("");
     setNotice("");
@@ -337,17 +501,28 @@ export default function Admin() {
 
     try {
       const result = await createActivationCodes({
-        points: Number(codePoints),
-        quantity: Number(codeQuantity),
+        points,
+        quantity,
         maxUses: 1
       });
 
       setGeneratedCodes(result.codes || []);
-      notify("تم إنشاء الأكواد. احتفظ بها الآن لأنها تظهر مرة واحدة.");
-      await saveAudit("إنشاء أكواد تفعيل", "", `العدد: ${codeQuantity}`);
+
+      notify(
+        "تم إنشاء الأكواد. احتفظ بها الآن لأنها تظهر مرة واحدة."
+      );
+
+      await saveAudit(
+        "إنشاء أكواد تفعيل",
+        "",
+        `العدد: ${quantity}`
+      );
+
       await loadDashboard();
     } catch (err) {
-      setError(err.message || "تعذر إنشاء الأكواد.");
+      setError(
+        err.message || "تعذر إنشاء الأكواد."
+      );
     } finally {
       setBusy(false);
     }
@@ -360,11 +535,18 @@ export default function Admin() {
       revoke: "إلغاء نهائي"
     };
 
-    if (!window.confirm(`هل تريد ${labels[action]} هذا الكود؟`)) return;
+    if (!window.confirm(
+      `هل تريد ${labels[action]} هذا الكود؟`
+    )) return;
 
     await runAction(async () => {
       await manageActivationCode(codeId, action);
-      await saveAudit("إدارة كود تفعيل", codeId, action);
+
+      await saveAudit(
+        "إدارة كود تفعيل",
+        codeId,
+        action
+      );
     }, "تم تحديث حالة الكود.");
   }
 
@@ -428,16 +610,20 @@ export default function Admin() {
     const points = Number(adjustment.points);
 
     if (
-      !adjustment.uid ||
+      !adjustment.uid.trim() ||
       !Number.isSafeInteger(points) ||
       points === 0 ||
       adjustment.reason.trim().length < 3
     ) {
-      setError("أدخل UID صحيحًا وعدد نقاط وسببًا واضحًا.");
+      setError(
+        "أدخل UID صحيحًا وعدد نقاط وسببًا واضحًا."
+      );
       return;
     }
 
-    if (!window.confirm("هل تريد تنفيذ تعديل رصيد هذا المستخدم؟")) return;
+    if (!window.confirm(
+      "هل تريد تنفيذ تعديل رصيد هذا المستخدم؟"
+    )) return;
 
     await runAction(async () => {
       await adjustUserPoints(
@@ -463,11 +649,6 @@ export default function Admin() {
   function addPackage(event) {
     event.preventDefault();
 
-    if (!packageDraft.id.trim() || !packageDraft.name.trim()) {
-      setError("أدخل معرف الباقة واسمها.");
-      return;
-    }
-
     const item = {
       id: packageDraft.id.trim(),
       name: packageDraft.name.trim(),
@@ -477,17 +658,25 @@ export default function Admin() {
     };
 
     if (
+      !/^[a-zA-Z0-9_-]{1,50}$/.test(item.id) ||
+      !item.name ||
+      item.name.length > 80 ||
       !Number.isSafeInteger(item.points) ||
       item.points < 1 ||
+      item.points > 10000000 ||
       !Number.isSafeInteger(item.price) ||
       item.price < 1 ||
+      item.price > 10000000 ||
       packages.some((p) => p.id === item.id)
     ) {
-      setError("راجع النقاط والسعر وتأكد أن معرف الباقة غير مكرر.");
+      setError(
+        "راجع بيانات الباقة وتأكد أن المعرف غير مكرر."
+      );
       return;
     }
 
     setPackages((old) => [...old, item]);
+
     setPackageDraft({
       id: "",
       name: "",
@@ -495,8 +684,11 @@ export default function Admin() {
       price: "10",
       enabled: true
     });
+
     setError("");
-    notify("أضيفت الباقة. اضغط حفظ التغييرات لتسجيلها.");
+    notify(
+      "أضيفت الباقة. اضغط حفظ التغييرات لتسجيلها."
+    );
   }
 
   function addPlan(event) {
@@ -515,19 +707,25 @@ export default function Admin() {
     if (
       !/^[a-z0-9_-]{2,50}$/.test(item.id) ||
       !item.name ||
+      item.name.length > 80 ||
+      item.description.length > 500 ||
       !Number.isSafeInteger(item.price) ||
       item.price < 0 ||
       !Number.isSafeInteger(item.durationDays) ||
       item.durationDays < 1 ||
+      item.durationDays > 3650 ||
       !Number.isSafeInteger(item.points) ||
       item.points < 0 ||
       plans.some((p) => p.id === item.id)
     ) {
-      setError("راجع بيانات الخطة ومعرفها (حروف إنجليزية صغيرة وأرقام).");
+      setError(
+        "راجع بيانات الخطة ومعرفها."
+      );
       return;
     }
 
     setPlans((old) => [...old, item]);
+
     setPlanDraft({
       id: "",
       name: "",
@@ -537,6 +735,7 @@ export default function Admin() {
       points: "0",
       enabled: true
     });
+
     setError("");
     notify("أضيفت الخطة. اضغط حفظ التغييرات.");
   }
@@ -556,7 +755,11 @@ export default function Admin() {
     if (
       !/^[a-z0-9_-]{2,40}$/.test(item.id) ||
       item.name.length < 2 ||
+      item.name.length > 60 ||
+      item.accountName.length > 100 ||
       !item.accountNumber ||
+      item.accountNumber.length > 40 ||
+      item.instructions.length > 500 ||
       paymentMethods.some((p) => p.id === item.id)
     ) {
       setError("راجع بيانات وسيلة الدفع ومعرفها.");
@@ -564,6 +767,7 @@ export default function Admin() {
     }
 
     setPaymentMethods((old) => [...old, item]);
+
     setPaymentDraft({
       id: "",
       name: "",
@@ -572,6 +776,7 @@ export default function Admin() {
       instructions: "",
       enabled: true
     });
+
     setError("");
     notify("أضيفت وسيلة الدفع. اضغط حفظ التغييرات.");
   }
@@ -593,13 +798,17 @@ export default function Admin() {
     if (
       !/^[a-z0-9_-]{2,50}$/.test(item.id) ||
       !item.name ||
+      item.name.length > 80 ||
       !item.category ||
+      item.category.length > 60 ||
+      item.description.length > 500 ||
       !Number.isSafeInteger(item.price) ||
       item.price < 0 ||
       !Number.isSafeInteger(item.pointsCost) ||
       item.pointsCost < 0 ||
       !Number.isSafeInteger(item.dailyLimit) ||
       item.dailyLimit < 0 ||
+      item.dailyLimit > 100000 ||
       tools.some((t) => t.id === item.id)
     ) {
       setError("راجع بيانات الأداة ومعرفها.");
@@ -607,6 +816,7 @@ export default function Admin() {
     }
 
     setTools((old) => [...old, item]);
+
     setToolDraft({
       id: "",
       name: "",
@@ -618,121 +828,50 @@ export default function Admin() {
       pointsCost: "0",
       dailyLimit: "0"
     });
+
     setError("");
     notify("أضيفت الأداة. اضغط حفظ التغييرات.");
-  }
-
-  const card = {
-    background: "#11172a",
-    border: "1px solid #28344d",
-    borderRadius: "15px",
-    padding: "17px",
-    marginBottom: "14px"
-  };
-
-  const button = {
-    border: "1px solid #454568",
-    borderRadius: "9px",
-    padding: "10px 13px",
-    background: "#20233b",
-    color: "white",
-    cursor: "pointer",
-    margin: "3px",
-    fontSize: "13px"
-  };
-
-  const input = {
-    width: "100%",
-    boxSizing: "border-box",
-    padding: "12px",
-    margin: "8px 0 14px",
-    borderRadius: "9px",
-    border: "1px solid #38425b",
-    background: "#090e1c",
-    color: "white",
-    fontSize: "14px"
-  };
-
-  const smallButton = {
-    ...button,
-    padding: "7px 10px",
-    fontSize: "12px"
-  };
-
-  function formatDate(value) {
-    if (!value) return "—";
-    return new Date(value).toLocaleString("ar-EG");
-  }
-
-  function statusLabel(status) {
-    const labels = {
-      pending: "قيد المراجعة",
-      approved: "مقبول",
-      rejected: "مرفوض",
-      active: "نشط",
-      suspended: "موقوف"
-    };
-
-    return labels[status] || status || "—";
-  }
-
-  function field(label, value, onChange, type = "text") {
-    return (
-      <label style={{ display: "block", color: "#cbd5ec" }}>
-        {label}
-        <input
-          style={input}
-          type={type}
-          value={value ?? ""}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </label>
-    );
-  }
-
-  function toggle(label, checked, onChange) {
-    return (
-      <label
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 9,
-          margin: "12px 0",
-          color: "#d7e0f4"
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={checked === true}
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        {label}
-      </label>
-    );
-  }
-
-  function removeItem(setter, id, label) {
-    if (!window.confirm(`هل تريد حذف ${label}؟`)) return;
-
-    setter((old) => old.filter((item) => item.id !== id));
-    notify("تم الحذف من القائمة. احفظ التغييرات لتأكيده.");
   }
 
   function renderUsers() {
     return (
       <>
-        <section style={card}>
+        <section style={cardStyle}>
           <h3>تعديل رصيد مستخدم</h3>
+
           <form onSubmit={handleAdjustPoints}>
-            {field("UID المستخدم", adjustment.uid, (v) =>
-              setAdjustment({ ...adjustment, uid: v })
+            {field(
+              "UID المستخدم",
+              adjustment.uid,
+              (v) => setAdjustment({
+                ...adjustment,
+                uid: v
+              })
             )}
-            {field("عدد النقاط (السالب للخصم)", adjustment.points, (v) =>
-              setAdjustment({ ...adjustment, points: v }), "number")}
-            {field("سبب التعديل", adjustment.reason, (v) =>
-              setAdjustment({ ...adjustment, reason: v })}
-            />
-            <button style={button} disabled={busy}>
+
+            {field(
+              "عدد النقاط (السالب للخصم)",
+              adjustment.points,
+              (v) => setAdjustment({
+                ...adjustment,
+                points: v
+              }),
+              "number"
+            )}
+
+            {field(
+              "سبب التعديل",
+              adjustment.reason,
+              (v) => setAdjustment({
+                ...adjustment,
+                reason: v
+              })
+            )}
+
+            <button
+              style={buttonStyle}
+              disabled={busy}
+            >
               تنفيذ تعديل الرصيد
             </button>
           </form>
@@ -741,19 +880,29 @@ export default function Admin() {
         <h3>قائمة المستخدمين ({users.length})</h3>
 
         {users.map((user) => (
-          <article style={card} key={user.uid}>
-            <strong>{user.email || "مستخدم بدون بريد"}</strong>
+          <article
+            style={cardStyle}
+            key={user.uid}
+          >
+            <strong>
+              {user.email || "مستخدم بدون بريد"}
+            </strong>
+
             <p style={{ color: "#9da9c3", fontSize: 12 }}>
               UID: {user.uid}
             </p>
+
             <p>الرصيد: {user.points || 0} نقطة</p>
             <p>الحالة: {statusLabel(user.status)}</p>
+
             <button
-              style={button}
+              style={buttonStyle}
               disabled={busy}
               onClick={() => handleUser(
                 user.uid,
-                user.status === "suspended" ? "activate" : "suspend"
+                user.status === "suspended"
+                  ? "activate"
+                  : "suspend"
               )}
             >
               {user.status === "suspended"
@@ -762,7 +911,10 @@ export default function Admin() {
             </button>
           </article>
         ))}
-        {!users.length && <p>لا يوجد مستخدمون لعرضهم.</p>}
+
+        {!users.length && (
+          <p>لا يوجد مستخدمون لعرضهم.</p>
+        )}
       </>
     );
   }
@@ -771,12 +923,19 @@ export default function Admin() {
     return (
       <>
         {orders.map((order) => (
-          <article style={card} key={order.orderId}>
+          <article
+            style={cardStyle}
+            key={order.orderId}
+          >
             <strong>{order.email}</strong>
+
             <p>النقاط: {order.points}</p>
-            <p>المبلغ: {order.amount} {order.currency || "EGP"}</p>
+            <p>
+              المبلغ: {order.amount} {order.currency || "EGP"}
+            </p>
             <p>بيانات التحويل: {order.paymentReference}</p>
             <p>الحالة: {statusLabel(order.status)}</p>
+
             <p style={{ color: "#8995b0", fontSize: 12 }}>
               {formatDate(order.createdAt)}
             </p>
@@ -784,16 +943,24 @@ export default function Admin() {
             {order.status === "pending" && (
               <>
                 <button
-                  style={button}
+                  style={buttonStyle}
                   disabled={busy}
-                  onClick={() => handlePoints(order.orderId, "approve")}
+                  onClick={() =>
+                    handlePoints(order.orderId, "approve")
+                  }
                 >
                   موافقة وإضافة النقاط
                 </button>
+
                 <button
-                  style={{ ...button, borderColor: "#8b3d50" }}
+                  style={{
+                    ...buttonStyle,
+                    borderColor: "#8b3d50"
+                  }}
                   disabled={busy}
-                  onClick={() => handlePoints(order.orderId, "reject")}
+                  onClick={() =>
+                    handlePoints(order.orderId, "reject")
+                  }
                 >
                   رفض الطلب
                 </button>
@@ -801,7 +968,10 @@ export default function Admin() {
             )}
           </article>
         ))}
-        {!orders.length && <p>لا توجد طلبات نقاط.</p>}
+
+        {!orders.length && (
+          <p>لا توجد طلبات نقاط.</p>
+        )}
       </>
     );
   }
@@ -809,57 +979,145 @@ export default function Admin() {
   function renderPackages() {
     return (
       <>
-        <form style={card} onSubmit={addPackage}>
+        <form
+          style={cardStyle}
+          onSubmit={addPackage}
+        >
           <h3>إضافة باقة نقاط</h3>
-          {field("معرف الباقة بالإنجليزية", packageDraft.id, (v) =>
-            setPackageDraft({ ...packageDraft, id: v })}
+
+          {field(
+            "معرف الباقة بالإنجليزية",
+            packageDraft.id,
+            (v) => setPackageDraft({
+              ...packageDraft,
+              id: v
+            })
           )}
-          {field("اسم الباقة", packageDraft.name, (v) =>
-            setPackageDraft({ ...packageDraft, name: v })}
+
+          {field(
+            "اسم الباقة",
+            packageDraft.name,
+            (v) => setPackageDraft({
+              ...packageDraft,
+              name: v
+            })
           )}
-          {field("عدد النقاط", packageDraft.points, (v) =>
-            setPackageDraft({ ...packageDraft, points: v }), "number")}
-          {field("السعر بالجنيه", packageDraft.price, (v) =>
-            setPackageDraft({ ...packageDraft, price: v }), "number")}
-          {toggle("الباقة متاحة للشراء", packageDraft.enabled, (v) =>
-            setPackageDraft({ ...packageDraft, enabled: v })}
+
+          {field(
+            "عدد النقاط",
+            packageDraft.points,
+            (v) => setPackageDraft({
+              ...packageDraft,
+              points: v
+            }),
+            "number"
           )}
-          <button style={button}>إضافة الباقة للقائمة</button>
+
+          {field(
+            "السعر بالجنيه",
+            packageDraft.price,
+            (v) => setPackageDraft({
+              ...packageDraft,
+              price: v
+            }),
+            "number"
+          )}
+
+          {toggle(
+            "الباقة متاحة للشراء",
+            packageDraft.enabled,
+            (v) => setPackageDraft({
+              ...packageDraft,
+              enabled: v
+            })
+          )}
+
+          <button style={buttonStyle}>
+            إضافة الباقة للقائمة
+          </button>
         </form>
 
         <form onSubmit={handleSavePackages}>
           <h3>الباقات الحالية</h3>
+
           {packages.map((item) => (
-            <article style={card} key={item.id}>
+            <article
+              style={cardStyle}
+              key={item.id}
+            >
               <strong>{item.name}</strong>
-              {field("اسم الباقة", item.name, (v) =>
-                setPackages((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, name: v } : p
-                ))
+
+              {field(
+                "اسم الباقة",
+                item.name,
+                (v) => setPackages((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, name: v }
+                      : p
+                  )
+                )
               )}
-              {field("النقاط", item.points, (v) =>
-                setPackages((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, points: Number(v) } : p
-                ), "number")}
-              {field("السعر بالجنيه", item.price, (v) =>
-                setPackages((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, price: Number(v) } : p
-                ), "number")}
-              {toggle("متاحة", item.enabled, (v) =>
-                setPackages((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, enabled: v } : p
-                ))
+
+              {field(
+                "النقاط",
+                item.points,
+                (v) => setPackages((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, points: Number(v) }
+                      : p
+                  )
+                ),
+                "number"
               )}
+
+              {field(
+                "السعر بالجنيه",
+                item.price,
+                (v) => setPackages((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, price: Number(v) }
+                      : p
+                  )
+                ),
+                "number"
+              )}
+
+              {toggle(
+                "متاحة",
+                item.enabled,
+                (v) => setPackages((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, enabled: v }
+                      : p
+                  )
+                )
+              )}
+
               <button
                 type="button"
-                style={{ ...smallButton, borderColor: "#8b3d50" }}
-                onClick={() => removeItem(setPackages, item.id, "الباقة")}
+                style={{
+                  ...buttonStyle,
+                  borderColor: "#8b3d50"
+                }}
+                onClick={() =>
+                  removeItem(setPackages, item.id, "الباقة")
+                }
               >
                 حذف الباقة
               </button>
             </article>
           ))}
-          <button style={button} disabled={busy}>حفظ باقات النقاط</button>
+
+          <button
+            style={buttonStyle}
+            disabled={busy}
+          >
+            حفظ باقات النقاط
+          </button>
         </form>
       </>
     );
@@ -869,14 +1127,19 @@ export default function Admin() {
     return (
       <>
         {requests.map((request) => (
-          <article style={card} key={request.id}>
+          <article
+            style={cardStyle}
+            key={request.id}
+          >
             <strong>{request.email}</strong>
+
             <p>الباقة: {request.planName}</p>
             <p>السعر: {request.price} جنيه</p>
             <p>المدة: {request.durationDays} يوم</p>
             <p>النقاط: {request.points}</p>
             <p>بيانات التحويل: {request.paymentReference}</p>
             <p>الحالة: {statusLabel(request.status)}</p>
+
             <p style={{ color: "#8995b0", fontSize: 12 }}>
               {formatDate(request.createdAt)}
             </p>
@@ -884,16 +1147,24 @@ export default function Admin() {
             {request.status === "pending" && (
               <>
                 <button
-                  style={button}
+                  style={buttonStyle}
                   disabled={busy}
-                  onClick={() => handleSubscription(request.id, "approve")}
+                  onClick={() =>
+                    handleSubscription(request.id, "approve")
+                  }
                 >
                   موافقة وتفعيل
                 </button>
+
                 <button
-                  style={{ ...button, borderColor: "#8b3d50" }}
+                  style={{
+                    ...buttonStyle,
+                    borderColor: "#8b3d50"
+                  }}
                   disabled={busy}
-                  onClick={() => handleSubscription(request.id, "reject")}
+                  onClick={() =>
+                    handleSubscription(request.id, "reject")
+                  }
                 >
                   رفض
                 </button>
@@ -901,7 +1172,10 @@ export default function Admin() {
             )}
           </article>
         ))}
-        {!requests.length && <p>لا توجد طلبات اشتراك.</p>}
+
+        {!requests.length && (
+          <p>لا توجد طلبات اشتراك.</p>
+        )}
       </>
     );
   }
@@ -909,71 +1183,189 @@ export default function Admin() {
   function renderPlans() {
     return (
       <>
-        <form style={card} onSubmit={addPlan}>
+        <form
+          style={cardStyle}
+          onSubmit={addPlan}
+        >
           <h3>إضافة خطة اشتراك</h3>
-          {field("المعرف (إنجليزي صغير)", planDraft.id, (v) =>
-            setPlanDraft({ ...planDraft, id: v })}
+
+          {field(
+            "المعرف (إنجليزي صغير)",
+            planDraft.id,
+            (v) => setPlanDraft({
+              ...planDraft,
+              id: v
+            })
           )}
-          {field("اسم الخطة", planDraft.name, (v) =>
-            setPlanDraft({ ...planDraft, name: v })}
+
+          {field(
+            "اسم الخطة",
+            planDraft.name,
+            (v) => setPlanDraft({
+              ...planDraft,
+              name: v
+            })
           )}
-          {field("الوصف", planDraft.description, (v) =>
-            setPlanDraft({ ...planDraft, description: v })}
+
+          {field(
+            "الوصف",
+            planDraft.description,
+            (v) => setPlanDraft({
+              ...planDraft,
+              description: v
+            })
           )}
-          {field("السعر بالجنيه", planDraft.price, (v) =>
-            setPlanDraft({ ...planDraft, price: v }), "number")}
-          {field("المدة بالأيام", planDraft.durationDays, (v) =>
-            setPlanDraft({ ...planDraft, durationDays: v }), "number")}
-          {field("النقاط المضافة مع الاشتراك", planDraft.points, (v) =>
-            setPlanDraft({ ...planDraft, points: v }), "number")}
-          {toggle("الخطة متاحة", planDraft.enabled, (v) =>
-            setPlanDraft({ ...planDraft, enabled: v })}
+
+          {field(
+            "السعر بالجنيه",
+            planDraft.price,
+            (v) => setPlanDraft({
+              ...planDraft,
+              price: v
+            }),
+            "number"
           )}
-          <button style={button}>إضافة الخطة</button>
+
+          {field(
+            "المدة بالأيام",
+            planDraft.durationDays,
+            (v) => setPlanDraft({
+              ...planDraft,
+              durationDays: v
+            }),
+            "number"
+          )}
+
+          {field(
+            "النقاط المضافة مع الاشتراك",
+            planDraft.points,
+            (v) => setPlanDraft({
+              ...planDraft,
+              points: v
+            }),
+            "number"
+          )}
+
+          {toggle(
+            "الخطة متاحة",
+            planDraft.enabled,
+            (v) => setPlanDraft({
+              ...planDraft,
+              enabled: v
+            })
+          )}
+
+          <button style={buttonStyle}>
+            إضافة الخطة
+          </button>
         </form>
 
         <form onSubmit={handleSavePlans}>
           <h3>خطط الاشتراك الحالية</h3>
+
           {plans.map((item) => (
-            <article style={card} key={item.id}>
+            <article
+              style={cardStyle}
+              key={item.id}
+            >
               <strong>{item.name}</strong>
-              {field("اسم الخطة", item.name, (v) =>
-                setPlans((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, name: v } : p
-                ))
+
+              {field(
+                "اسم الخطة",
+                item.name,
+                (v) => setPlans((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, name: v }
+                      : p
+                  )
+                )
               )}
-              {field("الوصف", item.description, (v) =>
-                setPlans((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, description: v } : p
-                ))
+
+              {field(
+                "الوصف",
+                item.description,
+                (v) => setPlans((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, description: v }
+                      : p
+                  )
+                )
               )}
-              {field("السعر", item.price, (v) =>
-                setPlans((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, price: Number(v) } : p
-                ), "number")}
-              {field("المدة بالأيام", item.durationDays, (v) =>
-                setPlans((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, durationDays: Number(v) } : p
-                ), "number")}
-              {field("النقاط", item.points, (v) =>
-                setPlans((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, points: Number(v) } : p
-                ), "number")}
-              {toggle("متاحة", item.enabled, (v) =>
-                setPlans((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, enabled: v } : p
-                ))
+
+              {field(
+                "السعر",
+                item.price,
+                (v) => setPlans((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, price: Number(v) }
+                      : p
+                  )
+                ),
+                "number"
               )}
+
+              {field(
+                "المدة بالأيام",
+                item.durationDays,
+                (v) => setPlans((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, durationDays: Number(v) }
+                      : p
+                  )
+                ),
+                "number"
+              )}
+
+              {field(
+                "النقاط",
+                item.points,
+                (v) => setPlans((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, points: Number(v) }
+                      : p
+                  )
+                ),
+                "number"
+              )}
+
+              {toggle(
+                "متاحة",
+                item.enabled,
+                (v) => setPlans((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, enabled: v }
+                      : p
+                  )
+                )
+              )}
+
               <button
                 type="button"
-                style={{ ...smallButton, borderColor: "#8b3d50" }}
-                onClick={() => removeItem(setPlans, item.id, "الخطة")}
+                style={{
+                  ...buttonStyle,
+                  borderColor: "#8b3d50"
+                }}
+                onClick={() =>
+                  removeItem(setPlans, item.id, "الخطة")
+                }
               >
                 حذف الخطة
               </button>
             </article>
           ))}
-          <button style={button} disabled={busy}>حفظ خطط الاشتراك</button>
+
+          <button
+            style={buttonStyle}
+            disabled={busy}
+          >
+            حفظ خطط الاشتراك
+          </button>
         </form>
       </>
     );
@@ -982,26 +1374,53 @@ export default function Admin() {
   function renderCodes() {
     return (
       <>
-        <form style={card} onSubmit={handleCreateCodes}>
+        <form
+          style={cardStyle}
+          onSubmit={handleCreateCodes}
+        >
           <h3>إنشاء أكواد تفعيل جديدة</h3>
-          {field("عدد النقاط لكل كود", codePoints, setCodePoints, "number")}
-          {field("عدد الأكواد", codeQuantity, setCodeQuantity, "number")}
-          <button style={button} disabled={busy}>إنشاء الأكواد</button>
+
+          {field(
+            "عدد النقاط لكل كود",
+            codePoints,
+            setCodePoints,
+            "number"
+          )}
+
+          {field(
+            "عدد الأكواد",
+            codeQuantity,
+            setCodeQuantity,
+            "number"
+          )}
+
+          <button
+            style={buttonStyle}
+            disabled={busy}
+          >
+            إنشاء الأكواد
+          </button>
         </form>
 
         {generatedCodes.length > 0 && (
-          <section style={card}>
+          <section style={cardStyle}>
             <h3>الأكواد الجديدة - احفظها الآن</h3>
+
             {generatedCodes.map((code, index) => (
-              <p key={index} style={{ wordBreak: "break-all" }}>
+              <p
+                key={index}
+                style={{ wordBreak: "break-all" }}
+              >
                 {code}
+
                 <button
-                  style={smallButton}
-                  onClick={() => {
-                    if (navigator.clipboard?.writeText) {
-                      navigator.clipboard.writeText(code);
+                  type="button"
+                  style={buttonStyle}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(code);
                       notify("تم نسخ الكود.");
-                    } else {
+                    } catch {
                       setError("تعذر النسخ تلقائيًا.");
                     }
                   }}
@@ -1014,35 +1433,56 @@ export default function Admin() {
         )}
 
         {codes.map((code) => (
-          <article style={card} key={code.id}>
+          <article
+            style={cardStyle}
+            key={code.id}
+          >
             <strong>كود تفعيل</strong>
+
             <p>النقاط: {code.points}</p>
-            <p>الاستخدامات: {code.uses || 0} / {code.maxUses}</p>
-            <p>الحالة: {
-              code.revoked
-                ? "ملغي نهائيًا"
-                : code.enabled
-                  ? "مفعّل"
-                  : "معطّل"
-            }</p>
-            <p>تاريخ الإنشاء: {formatDate(code.createdAt)}</p>
+
+            <p>
+              الاستخدامات: {code.uses || 0} / {code.maxUses}
+            </p>
+
+            <p>
+              الحالة: {
+                code.revoked
+                  ? "ملغي نهائيًا"
+                  : code.enabled
+                    ? "مفعّل"
+                    : "معطّل"
+              }
+            </p>
+
+            <p>
+              تاريخ الإنشاء: {formatDate(code.createdAt)}
+            </p>
 
             {!code.revoked && (
               <>
                 <button
-                  style={button}
+                  style={buttonStyle}
                   disabled={busy}
-                  onClick={() => handleCode(
-                    code.id,
-                    code.enabled ? "disable" : "enable"
-                  )}
+                  onClick={() =>
+                    handleCode(
+                      code.id,
+                      code.enabled ? "disable" : "enable"
+                    )
+                  }
                 >
                   {code.enabled ? "تعطيل" : "تفعيل"}
                 </button>
+
                 <button
-                  style={{ ...button, borderColor: "#8b3d50" }}
+                  style={{
+                    ...buttonStyle,
+                    borderColor: "#8b3d50"
+                  }}
                   disabled={busy}
-                  onClick={() => handleCode(code.id, "revoke")}
+                  onClick={() =>
+                    handleCode(code.id, "revoke")
+                  }
                 >
                   إلغاء نهائي
                 </button>
@@ -1057,66 +1497,164 @@ export default function Admin() {
   function renderPayments() {
     return (
       <>
-        <form style={card} onSubmit={addPaymentMethod}>
+        <form
+          style={cardStyle}
+          onSubmit={addPaymentMethod}
+        >
           <h3>إضافة وسيلة دفع</h3>
-          {field("المعرف بالإنجليزية", paymentDraft.id, (v) =>
-            setPaymentDraft({ ...paymentDraft, id: v })}
+
+          {field(
+            "المعرف بالإنجليزية",
+            paymentDraft.id,
+            (v) => setPaymentDraft({
+              ...paymentDraft,
+              id: v
+            })
           )}
-          {field("اسم الوسيلة", paymentDraft.name, (v) =>
-            setPaymentDraft({ ...paymentDraft, name: v })}
+
+          {field(
+            "اسم الوسيلة",
+            paymentDraft.name,
+            (v) => setPaymentDraft({
+              ...paymentDraft,
+              name: v
+            })
           )}
-          {field("اسم صاحب الحساب", paymentDraft.accountName, (v) =>
-            setPaymentDraft({ ...paymentDraft, accountName: v })}
+
+          {field(
+            "اسم صاحب الحساب",
+            paymentDraft.accountName,
+            (v) => setPaymentDraft({
+              ...paymentDraft,
+              accountName: v
+            })
           )}
-          {field("رقم التحويل أو الحساب", paymentDraft.accountNumber, (v) =>
-            setPaymentDraft({ ...paymentDraft, accountNumber: v })}
-          {field("تعليمات الدفع", paymentDraft.instructions, (v) =>
-            setPaymentDraft({ ...paymentDraft, instructions: v })}
-          {toggle("الوسيلة متاحة", paymentDraft.enabled, (v) =>
-            setPaymentDraft({ ...paymentDraft, enabled: v })}
+
+          {field(
+            "رقم التحويل أو الحساب",
+            paymentDraft.accountNumber,
+            (v) => setPaymentDraft({
+              ...paymentDraft,
+              accountNumber: v
+            })
           )}
-          <button style={button}>إضافة وسيلة الدفع</button>
+
+          {field(
+            "تعليمات الدفع",
+            paymentDraft.instructions,
+            (v) => setPaymentDraft({
+              ...paymentDraft,
+              instructions: v
+            })
+          )}
+
+          {toggle(
+            "الوسيلة متاحة",
+            paymentDraft.enabled,
+            (v) => setPaymentDraft({
+              ...paymentDraft,
+              enabled: v
+            })
+          )}
+
+          <button style={buttonStyle}>
+            إضافة وسيلة الدفع
+          </button>
         </form>
 
         <form onSubmit={handleSavePayments}>
           <h3>وسائل الدفع الحالية</h3>
+
           {paymentMethods.map((item) => (
-            <article style={card} key={item.id}>
-              {field("اسم الوسيلة", item.name, (v) =>
-                setPaymentMethods((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, name: v } : p
-                ))
+            <article
+              style={cardStyle}
+              key={item.id}
+            >
+              {field(
+                "اسم الوسيلة",
+                item.name,
+                (v) => setPaymentMethods((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, name: v }
+                      : p
+                  )
+                )
               )}
-              {field("اسم صاحب الحساب", item.accountName, (v) =>
-                setPaymentMethods((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, accountName: v } : p
-                ))
+
+              {field(
+                "اسم صاحب الحساب",
+                item.accountName,
+                (v) => setPaymentMethods((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, accountName: v }
+                      : p
+                  )
+                )
               )}
-              {field("رقم الحساب", item.accountNumber, (v) =>
-                setPaymentMethods((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, accountNumber: v } : p
-                ))
+
+              {field(
+                "رقم الحساب",
+                item.accountNumber,
+                (v) => setPaymentMethods((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, accountNumber: v }
+                      : p
+                  )
+                )
               )}
-              {field("التعليمات", item.instructions, (v) =>
-                setPaymentMethods((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, instructions: v } : p
-                ))
+
+              {field(
+                "التعليمات",
+                item.instructions,
+                (v) => setPaymentMethods((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, instructions: v }
+                      : p
+                  )
+                )
               )}
-              {toggle("متاحة للعملاء", item.enabled, (v) =>
-                setPaymentMethods((old) => old.map((p) =>
-                  p.id === item.id ? { ...p, enabled: v } : p
-                ))
+
+              {toggle(
+                "متاحة للعملاء",
+                item.enabled,
+                (v) => setPaymentMethods((old) =>
+                  old.map((p) =>
+                    p.id === item.id
+                      ? { ...p, enabled: v }
+                      : p
+                  )
+                )
               )}
+
               <button
                 type="button"
-                style={{ ...smallButton, borderColor: "#8b3d50" }}
-                onClick={() => removeItem(setPaymentMethods, item.id, "وسيلة الدفع")}
+                style={{
+                  ...buttonStyle,
+                  borderColor: "#8b3d50"
+                }}
+                onClick={() =>
+                  removeItem(
+                    setPaymentMethods,
+                    item.id,
+                    "وسيلة الدفع"
+                  )
+                }
               >
                 حذف الوسيلة
               </button>
             </article>
           ))}
-          <button style={button} disabled={busy}>حفظ طرق الدفع</button>
+
+          <button
+            style={buttonStyle}
+            disabled={busy}
+          >
+            حفظ طرق الدفع
+          </button>
         </form>
       </>
     );
@@ -1125,93 +1663,238 @@ export default function Admin() {
   function renderTools() {
     return (
       <>
-        <form style={card} onSubmit={addTool}>
+        <form
+          style={cardStyle}
+          onSubmit={addTool}
+        >
           <h3>إضافة أداة جديدة إلى القائمة</h3>
-          {field("معرف الأداة بالإنجليزية", toolDraft.id, (v) =>
-            setToolDraft({ ...toolDraft, id: v })}
+
+          {field(
+            "معرف الأداة بالإنجليزية",
+            toolDraft.id,
+            (v) => setToolDraft({
+              ...toolDraft,
+              id: v
+            })
           )}
-          {field("اسم الأداة", toolDraft.name, (v) =>
-            setToolDraft({ ...toolDraft, name: v })}
+
+          {field(
+            "اسم الأداة",
+            toolDraft.name,
+            (v) => setToolDraft({
+              ...toolDraft,
+              name: v
+            })
           )}
-          {field("القسم", toolDraft.category, (v) =>
-            setToolDraft({ ...toolDraft, category: v })}
+
+          {field(
+            "القسم",
+            toolDraft.category,
+            (v) => setToolDraft({
+              ...toolDraft,
+              category: v
+            })
           )}
-          {field("الوصف", toolDraft.description, (v) =>
-            setToolDraft({ ...toolDraft, description: v })}
+
+          {field(
+            "الوصف",
+            toolDraft.description,
+            (v) => setToolDraft({
+              ...toolDraft,
+              description: v
+            })
           )}
-          {field("السعر بالجنيه", toolDraft.price, (v) =>
-            setToolDraft({ ...toolDraft, price: v }), "number")}
-          {field("تكلفة الاستخدام بالنقاط", toolDraft.pointsCost, (v) =>
-            setToolDraft({ ...toolDraft, pointsCost: v }), "number")}
-          {field("الحد اليومي (0 يعني بلا حد مضبوط هنا)", toolDraft.dailyLimit, (v) =>
-            setToolDraft({ ...toolDraft, dailyLimit: v }), "number")}
-          {toggle("الأداة مجانية", toolDraft.isFree, (v) =>
-            setToolDraft({ ...toolDraft, isFree: v })}
+
+          {field(
+            "السعر بالجنيه",
+            toolDraft.price,
+            (v) => setToolDraft({
+              ...toolDraft,
+              price: v
+            }),
+            "number"
           )}
-          {toggle("الأداة مفعّلة", toolDraft.enabled, (v) =>
-            setToolDraft({ ...toolDraft, enabled: v })}
+
+          {field(
+            "تكلفة الاستخدام بالنقاط",
+            toolDraft.pointsCost,
+            (v) => setToolDraft({
+              ...toolDraft,
+              pointsCost: v
+            }),
+            "number"
           )}
-          <button style={button}>إضافة الأداة</button>
+
+          {field(
+            "الحد اليومي (0 يعني بلا حد مضبوط هنا)",
+            toolDraft.dailyLimit,
+            (v) => setToolDraft({
+              ...toolDraft,
+              dailyLimit: v
+            }),
+            "number"
+          )}
+
+          {toggle(
+            "الأداة مجانية",
+            toolDraft.isFree,
+            (v) => setToolDraft({
+              ...toolDraft,
+              isFree: v
+            })
+          )}
+
+          {toggle(
+            "الأداة مفعّلة",
+            toolDraft.enabled,
+            (v) => setToolDraft({
+              ...toolDraft,
+              enabled: v
+            })
+          )}
+
+          <button style={buttonStyle}>
+            إضافة الأداة
+          </button>
         </form>
 
         <form onSubmit={handleSaveTools}>
           <h3>قائمة الأدوات</h3>
+
           {tools.map((item) => (
-            <article style={card} key={item.id}>
+            <article
+              style={cardStyle}
+              key={item.id}
+            >
               <strong>{item.name}</strong>
-              {field("اسم الأداة", item.name, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, name: v } : t
-                ))
+
+              {field(
+                "اسم الأداة",
+                item.name,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, name: v }
+                      : t
+                  )
+                )
               )}
-              {field("القسم", item.category, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, category: v } : t
-                ))
+
+              {field(
+                "القسم",
+                item.category,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, category: v }
+                      : t
+                  )
+                )
               )}
-              {field("الوصف", item.description, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, description: v } : t
-                ))
+
+              {field(
+                "الوصف",
+                item.description,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, description: v }
+                      : t
+                  )
+                )
               )}
-              {field("السعر", item.price, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, price: Number(v) } : t
-                ), "number")}
-              {field("تكلفة النقاط", item.pointsCost, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, pointsCost: Number(v) } : t
-                ), "number")}
-              {field("الحد اليومي", item.dailyLimit, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, dailyLimit: Number(v) } : t
-                ), "number")}
-              {toggle("مجانية", item.isFree, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, isFree: v } : t
-                ))
+
+              {field(
+                "السعر",
+                item.price,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, price: Number(v) }
+                      : t
+                  )
+                ),
+                "number"
               )}
-              {toggle("مفعّلة", item.enabled, (v) =>
-                setTools((old) => old.map((t) =>
-                  t.id === item.id ? { ...t, enabled: v } : t
-                ))
+
+              {field(
+                "تكلفة النقاط",
+                item.pointsCost,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, pointsCost: Number(v) }
+                      : t
+                  )
+                ),
+                "number"
               )}
+
+              {field(
+                "الحد اليومي",
+                item.dailyLimit,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, dailyLimit: Number(v) }
+                      : t
+                  )
+                ),
+                "number"
+              )}
+
+              {toggle(
+                "مجانية",
+                item.isFree,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, isFree: v }
+                      : t
+                  )
+                )
+              )}
+
+              {toggle(
+                "مفعّلة",
+                item.enabled,
+                (v) => setTools((old) =>
+                  old.map((t) =>
+                    t.id === item.id
+                      ? { ...t, enabled: v }
+                      : t
+                  )
+                )
+              )}
+
               <button
                 type="button"
-                style={{ ...smallButton, borderColor: "#8b3d50" }}
-                onClick={() => removeItem(setTools, item.id, "الأداة")}
+                style={{
+                  ...buttonStyle,
+                  borderColor: "#8b3d50"
+                }}
+                onClick={() =>
+                  removeItem(setTools, item.id, "الأداة")
+                }
               >
                 حذف الأداة
               </button>
             </article>
           ))}
-          <button style={button} disabled={busy}>حفظ إعدادات الأدوات</button>
+
+          <button
+            style={buttonStyle}
+            disabled={busy}
+          >
+            حفظ إعدادات الأدوات
+          </button>
         </form>
 
         <p style={{ color: "#ffcc8a", lineHeight: 1.8 }}>
-          ملاحظة: إدارة الأدوات هنا تتحكم في ظهورها وتصنيفها وأسعارها
-          وإعداداتها. تنفيذ الأدوات وخصم النقاط تلقائيًا يحتاج ربط
-          كل أداة بخدمة تنفيذ فعلية، وليس مجرد إضافتها للقائمة.
+          ملاحظة: إدارة الأدوات هنا تتحكم في ظهورها
+          وتصنيفها وأسعارها وإعداداتها. تنفيذ الأدوات
+          وخصم النقاط تلقائيًا يحتاج ربط كل أداة بخدمة
+          تنفيذ فعلية، وليس مجرد إضافتها للقائمة.
         </p>
       </>
     );
@@ -1219,87 +1902,173 @@ export default function Admin() {
 
   function renderBranding() {
     return (
-      <form style={card} onSubmit={handleSaveBranding}>
+      <form
+        style={cardStyle}
+        onSubmit={handleSaveBranding}
+      >
         <h3>الهوية البصرية</h3>
-        {field("اسم الموقع", branding.siteName, (v) =>
-          setBranding({ ...branding, siteName: v })}
+
+        {field(
+          "اسم الموقع",
+          branding.siteName,
+          (v) => setBranding({
+            ...branding,
+            siteName: v
+          })
         )}
-        {field("الشعار النصي", branding.tagline, (v) =>
-          setBranding({ ...branding, tagline: v })}
+
+        {field(
+          "الشعار النصي",
+          branding.tagline,
+          (v) => setBranding({
+            ...branding,
+            tagline: v
+          })
         )}
-        {field("رابط صورة الشعار HTTPS", branding.logoUrl, (v) =>
-          setBranding({ ...branding, logoUrl: v })}
+
+        {field(
+          "رابط صورة الشعار HTTPS",
+          branding.logoUrl,
+          (v) => setBranding({
+            ...branding,
+            logoUrl: v
+          })
         )}
-        {field("اللون الأساسي HEX", branding.primaryColor, (v) =>
-          setBranding({ ...branding, primaryColor: v })}
+
+        {field(
+          "اللون الأساسي HEX",
+          branding.primaryColor,
+          (v) => setBranding({
+            ...branding,
+            primaryColor: v
+          })
         )}
-        {field("اللون الثانوي HEX", branding.secondaryColor, (v) =>
-          setBranding({ ...branding, secondaryColor: v })}
+
+        {field(
+          "اللون الثانوي HEX",
+          branding.secondaryColor,
+          (v) => setBranding({
+            ...branding,
+            secondaryColor: v
+          })
         )}
-        <button style={button} disabled={busy}>حفظ الهوية البصرية</button>
+
+        <button
+          style={buttonStyle}
+          disabled={busy}
+        >
+          حفظ الهوية البصرية
+        </button>
       </form>
     );
   }
 
   function renderSettings() {
     return (
-      <form style={card} onSubmit={handleSaveSettings}>
+      <form
+        style={cardStyle}
+        onSubmit={handleSaveSettings}
+      >
         <h3>إعدادات المنصة العامة</h3>
-        {field("اسم الموقع", settings.siteName, (v) =>
-          setSettings({ ...settings, siteName: v })}
+
+        {field(
+          "اسم الموقع",
+          settings.siteName,
+          (v) => setSettings({
+            ...settings,
+            siteName: v
+          })
         )}
-        {toggle("وضع الصيانة", settings.maintenanceMode, (v) =>
-          setSettings({ ...settings, maintenanceMode: v })}
+
+        {toggle(
+          "وضع الصيانة",
+          settings.maintenanceMode,
+          (v) => setSettings({
+            ...settings,
+            maintenanceMode: v
+          })
         )}
-        {toggle("تشغيل المساعد الذكي", settings.aiEnabled, (v) =>
-          setSettings({ ...settings, aiEnabled: v })}
+
+        {toggle(
+          "تشغيل المساعد الذكي",
+          settings.aiEnabled,
+          (v) => setSettings({
+            ...settings,
+            aiEnabled: v
+          })
         )}
-        <label>
+
+        <label style={{ display: "block" }}>
           رسالة الصيانة
+
           <textarea
-            style={{ ...input, minHeight: 90 }}
+            style={{
+              ...inputStyle,
+              minHeight: 90
+            }}
             value={settings.maintenanceMessage || ""}
-            onChange={(e) => setSettings({
-              ...settings,
-              maintenanceMessage: e.target.value
-            })}
+            onChange={(event) =>
+              setSettings({
+                ...settings,
+                maintenanceMessage: event.target.value
+              })
+            }
           />
         </label>
 
         <h3>الإعلان العام</h3>
-        {toggle("عرض الإعلان", settings.announcement?.enabled, (v) =>
-          setSettings({
+
+        {toggle(
+          "عرض الإعلان",
+          settings.announcement?.enabled,
+          (v) => setSettings({
             ...settings,
             announcement: {
               ...settings.announcement,
               enabled: v
             }
-          })}
+          })
         )}
-        {field("عنوان الإعلان", settings.announcement?.title, (v) =>
-          setSettings({
+
+        {field(
+          "عنوان الإعلان",
+          settings.announcement?.title,
+          (v) => setSettings({
             ...settings,
             announcement: {
               ...settings.announcement,
               title: v
             }
-          })}
+          })
         )}
-        <label>
+
+        <label style={{ display: "block" }}>
           نص الإعلان
+
           <textarea
-            style={{ ...input, minHeight: 90 }}
+            style={{
+              ...inputStyle,
+              minHeight: 90
+            }}
             value={settings.announcement?.message || ""}
-            onChange={(e) => setSettings({
-              ...settings,
-              announcement: {
-                ...settings.announcement,
-                message: e.target.value
-              }
-            })}
+            onChange={(event) =>
+              setSettings({
+                ...settings,
+                announcement: {
+                  ...settings.announcement,
+                  message: event.target.value
+                }
+              })
+            }
           />
         </label>
-        <button style={button} disabled={busy}>حفظ الإعدادات</button>
+
+        <button
+          style={buttonStyle}
+          disabled={busy}
+        >
+          حفظ الإعدادات
+        </button>
       </form>
     );
   }
@@ -1308,17 +2077,26 @@ export default function Admin() {
     return (
       <>
         <h3>آخر العمليات المسجلة</h3>
+
         {auditLogs.map((log) => (
-          <article style={card} key={log.id}>
+          <article
+            style={cardStyle}
+            key={log.id}
+          >
             <strong>{log.action}</strong>
+
             <p>المعرف: {log.targetId || "—"}</p>
             <p>التفاصيل: {log.details || "—"}</p>
+
             <p style={{ color: "#8995b0", fontSize: 12 }}>
               {formatDate(log.createdAt)}
             </p>
           </article>
         ))}
-        {!auditLogs.length && <p>لا توجد عمليات مسجلة حتى الآن.</p>}
+
+        {!auditLogs.length && (
+          <p>لا توجد عمليات مسجلة حتى الآن.</p>
+        )}
       </>
     );
   }
@@ -1340,7 +2118,10 @@ export default function Admin() {
       >
         <div>
           <h2>NEXORA</h2>
-          <p>{error || "ليس لديك صلاحية الوصول إلى لوحة التحكم."}</p>
+          <p>
+            {error ||
+              "ليس لديك صلاحية الوصول إلى لوحة التحكم."}
+          </p>
         </div>
       </main>
     );
@@ -1365,10 +2146,15 @@ export default function Admin() {
         fontFamily: "Arial, sans-serif"
       }}
     >
-      <div style={{ maxWidth: 950, margin: "auto" }}>
+      <div
+        style={{
+          maxWidth: 950,
+          margin: "auto"
+        }}
+      >
         <header
           style={{
-            ...card,
+            ...cardStyle,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -1377,13 +2163,25 @@ export default function Admin() {
           }}
         >
           <div>
-            <h1 style={{ margin: 0, letterSpacing: 3 }}>NEXORA</h1>
-            <p style={{ color: "#00d4ff", fontSize: 11 }}>
+            <h1
+              style={{
+                margin: 0,
+                letterSpacing: 3
+              }}
+            >
+              NEXORA
+            </h1>
+
+            <p style={{
+              color: "#00d4ff",
+              fontSize: 11
+            }}>
               OWNER CONTROL CENTER
             </p>
           </div>
+
           <button
-            style={button}
+            style={buttonStyle}
             disabled={loading || busy}
             onClick={loadDashboard}
           >
@@ -1403,11 +2201,13 @@ export default function Admin() {
             <button
               key={id}
               style={{
-                ...button,
+                ...buttonStyle,
                 background: section === id
                   ? "linear-gradient(120deg,#7438b8,#087f9c)"
                   : "#151b2d",
-                borderColor: section === id ? "#00d4ff" : "#28344d"
+                borderColor: section === id
+                  ? "#00d4ff"
+                  : "#28344d"
               }}
               onClick={() => setSection(id)}
             >
@@ -1417,58 +2217,89 @@ export default function Admin() {
         </nav>
 
         {error && (
-          <div style={{ ...card, color: "#ff8585" }}>
+          <div style={{
+            ...cardStyle,
+            color: "#ff8585"
+          }}>
             {error}
           </div>
         )}
 
         {notice && (
-          <div style={{ ...card, color: "#6de6c1" }}>
+          <div style={{
+            ...cardStyle,
+            color: "#6de6c1"
+          }}>
             {notice}
           </div>
         )}
 
         {busy && (
-          <div style={{ color: "#00d4ff", marginBottom: 12 }}>
+          <div style={{
+            color: "#00d4ff",
+            marginBottom: 12
+          }}>
             جاري تنفيذ العملية...
           </div>
         )}
 
         {loading ? (
-          <div style={card}>جاري تحميل لوحة التحكم...</div>
+          <div style={cardStyle}>
+            جاري تحميل لوحة التحكم...
+          </div>
         ) : (
           <>
             {section === "overview" && (
               <>
                 <h2>نظرة عامة</h2>
+
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit,minmax(135px,1fr))",
+                    gridTemplateColumns:
+                      "repeat(auto-fit,minmax(135px,1fr))",
                     gap: 10
                   }}
                 >
                   {[
                     ["المستخدمون", users.length],
                     ["طلبات النقاط المعلقة", pendingOrders],
-                    ["طلبات الاشتراك المعلقة", pendingSubscriptions],
+                    [
+                      "طلبات الاشتراك المعلقة",
+                      pendingSubscriptions
+                    ],
                     ["أكواد التفعيل", codes.length],
                     ["باقات النقاط", packages.length],
                     ["الأدوات", tools.length]
                   ].map(([label, value]) => (
-                    <div style={card} key={label}>
-                      <p style={{ color: "#a5b2ce", fontSize: 12 }}>
+                    <div
+                      style={cardStyle}
+                      key={label}
+                    >
+                      <p style={{
+                        color: "#a5b2ce",
+                        fontSize: 12
+                      }}>
                         {label}
                       </p>
-                      <strong style={{ fontSize: 28, color: "#00d4ff" }}>
+
+                      <strong style={{
+                        fontSize: 28,
+                        color: "#00d4ff"
+                      }}>
                         {value}
                       </strong>
                     </div>
                   ))}
                 </div>
-                <p style={{ color: "#9da9c3", lineHeight: 1.8 }}>
-                  مركز إدارة NEXORA. اختر القسم المطلوب من القائمة
-                  للتحكم في المستخدمين والطلبات والباقات والأدوات والإعدادات.
+
+                <p style={{
+                  color: "#9da9c3",
+                  lineHeight: 1.8
+                }}>
+                  مركز إدارة NEXORA. اختر القسم المطلوب
+                  من القائمة للتحكم في المستخدمين والطلبات
+                  والباقات والأدوات والإعدادات.
                 </p>
               </>
             )}
