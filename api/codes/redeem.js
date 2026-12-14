@@ -2,9 +2,13 @@
 import { createHash } from "node:crypto";
 
 import {
-  adminAuth,
-  adminDb
+  adminDb,
+  verifyUser
 } from "../_lib/firebaseAdmin.js";
+
+import {
+  checkPlatformAccess
+} from "../_lib/access.js";
 
 function hashCode(code) {
   return createHash("sha256")
@@ -22,24 +26,17 @@ export default async function handler(req, res) {
     });
   }
 
+  const allowed = await checkPlatformAccess(req, res);
+  if (!allowed) return;
+
   try {
-    const authorization = req.headers.authorization || "";
-
-    if (!authorization.startsWith("Bearer ")) {
-      return res.status(401).json({
-        error: "Unauthorized"
-      });
-    }
-
-    const token = authorization.slice(7);
-    const user = await adminAuth.verifyIdToken(token);
-
+    const user = await verifyUser(req);
     const { code } = req.body || {};
 
     if (
       typeof code !== "string" ||
-      code.length < 10 ||
-      code.length > 60
+      code.trim().length < 10 ||
+      code.trim().length > 60
     ) {
       return res.status(400).json({
         error: "Invalid activation code"
@@ -80,7 +77,10 @@ export default async function handler(req, res) {
 
         const codeData = codeSnapshot.data();
 
-        if (codeData.enabled !== true) {
+        if (
+          codeData.enabled !== true ||
+          codeData.revoked === true
+        ) {
           throw new Error("CODE_DISABLED");
         }
 
@@ -96,14 +96,19 @@ export default async function handler(req, res) {
           codeData.points <= 0 ||
           !Number.isSafeInteger(codeData.uses) ||
           !Number.isSafeInteger(codeData.maxUses) ||
+          codeData.maxUses < 1 ||
           codeData.uses >= codeData.maxUses
         ) {
           throw new Error("CODE_UNAVAILABLE");
         }
 
-        const currentPoints =
-          userSnapshot.data().points ?? 0;
+        const profile = userSnapshot.data();
 
+        if (profile.status === "suspended") {
+          throw new Error("ACCOUNT_SUSPENDED");
+        }
+
+        const currentPoints = profile.points ?? 0;
         const newBalance = currentPoints + codeData.points;
 
         if (
@@ -115,7 +120,8 @@ export default async function handler(req, res) {
         }
 
         transaction.update(userRef, {
-          points: newBalance
+          points: newBalance,
+          updatedAt: new Date()
         });
 
         transaction.update(codeRef, {
@@ -152,7 +158,8 @@ export default async function handler(req, res) {
       CODE_DISABLED: [400, "هذا الكود موقوف."],
       CODE_EXPIRED: [400, "انتهت صلاحية الكود."],
       CODE_UNAVAILABLE: [400, "انتهى عدد مرات استخدام الكود."],
-      INVALID_BALANCE: [400, "تعذر تحديث الرصيد."]
+      INVALID_BALANCE: [400, "تعذر تحديث الرصيد."],
+      ACCOUNT_SUSPENDED: [403, "حسابك موقوف."]
     };
 
     const known = errors[error.message];
