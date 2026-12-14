@@ -1,28 +1,20 @@
 
-import { adminAuth, adminDb } from "../_lib/firebaseAdmin.js";
+import { adminDb, verifyUser } from "../_lib/firebaseAdmin.js";
+import { checkPlatformAccess } from "../_lib/access.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
-    return res.status(405).json({
-      error: "Method not allowed"
-    });
+    return res.status(405).json({ error: "Method not allowed" });
   }
 
+  const allowed = await checkPlatformAccess(req, res);
+  if (!allowed) return;
+
   try {
-    const authorization = req.headers.authorization || "";
-
-    if (!authorization.startsWith("Bearer ")) {
-      return res.status(401).json({
-        error: "Unauthorized"
-      });
-    }
-
-    const token = authorization.slice(7);
-    const user = await adminAuth.verifyIdToken(token);
-
+    const user = await verifyUser(req);
     const { packageId, paymentReference } = req.body || {};
 
     if (
@@ -30,9 +22,7 @@ export default async function handler(req, res) {
       packageId.length < 1 ||
       packageId.length > 100
     ) {
-      return res.status(400).json({
-        error: "Invalid package"
-      });
+      return res.status(400).json({ error: "Invalid package" });
     }
 
     if (
@@ -45,11 +35,10 @@ export default async function handler(req, res) {
       });
     }
 
-    const settingsRef = adminDb
+    const settings = await adminDb
       .collection("settings")
-      .doc("pointsPackages");
-
-    const settings = await settingsRef.get();
+      .doc("pointsPackages")
+      .get();
 
     if (!settings.exists) {
       return res.status(503).json({
@@ -60,9 +49,7 @@ export default async function handler(req, res) {
     const packages = settings.data().packages || [];
 
     const selectedPackage = packages.find(
-      (item) =>
-        item.id === packageId &&
-        item.enabled === true
+      (item) => item.id === packageId && item.enabled === true
     );
 
     if (!selectedPackage) {
@@ -77,7 +64,7 @@ export default async function handler(req, res) {
     if (
       !Number.isSafeInteger(points) ||
       points <= 0 ||
-      !Number.isFinite(amount) ||
+      !Number.isSafeInteger(amount) ||
       amount <= 0
     ) {
       return res.status(400).json({
@@ -89,7 +76,7 @@ export default async function handler(req, res) {
       .collection("purchaseRequests")
       .doc();
 
-    await orderRef.set({
+    await orderRef.create({
       orderId: orderRef.id,
       uid: user.uid,
       email: user.email || "",
@@ -108,11 +95,14 @@ export default async function handler(req, res) {
       status: "pending",
       message: "Purchase request submitted"
     });
-
   } catch (error) {
     console.error("Points request error:", error);
 
-    return res.status(500).json({
+    const status =
+      error.message === "UNAUTHORIZED" ? 401 :
+      error.message === "FORBIDDEN" ? 403 : 500;
+
+    return res.status(status).json({
       error: "Unable to submit purchase request"
     });
   }
