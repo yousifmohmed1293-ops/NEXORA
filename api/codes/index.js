@@ -87,6 +87,7 @@ export default async function handler(req, res) {
           maxUses,
           uses: 0,
           enabled: true,
+          revoked: false,
           expiresAt: expiryDate,
           createdAt: new Date()
         });
@@ -119,8 +120,11 @@ export default async function handler(req, res) {
           maxUses: data.maxUses,
           uses: data.uses,
           enabled: data.enabled,
-          expiresAt: data.expiresAt?.toDate?.().toISOString() || null,
-          createdAt: data.createdAt?.toDate?.().toISOString() || null
+          revoked: data.revoked === true,
+          expiresAt:
+            data.expiresAt?.toDate?.().toISOString() || null,
+          createdAt:
+            data.createdAt?.toDate?.().toISOString() || null
         };
       });
 
