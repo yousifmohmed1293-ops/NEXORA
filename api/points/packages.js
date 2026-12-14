@@ -1,4 +1,3 @@
-
 import {
   adminDb,
   verifyOwner
@@ -7,12 +6,26 @@ import {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
-  try {
-    const settingsRef = adminDb
-      .collection("settings")
-      .doc("pointsPackages");
+  const settingsRef = adminDb
+    .collection("settings")
+    .doc("pointsPackages");
 
+  try {
     if (req.method === "GET") {
+      let isOwner = false;
+
+      try {
+        await verifyOwner(req);
+        isOwner = true;
+      } catch (error) {
+        if (
+          error.message !== "UNAUTHORIZED" &&
+          error.message !== "FORBIDDEN"
+        ) {
+          throw error;
+        }
+      }
+
       const snapshot = await settingsRef.get();
 
       const packages = snapshot.exists
@@ -21,9 +34,9 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         success: true,
-        packages: packages.filter(
-          (item) => item.enabled === true
-        )
+        packages: isOwner
+          ? packages
+          : packages.filter((item) => item.enabled === true)
       });
     }
 
