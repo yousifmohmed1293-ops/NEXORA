@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { loginUser, registerUser } from "../auth";
 import { useAuth } from "../AuthContext";
@@ -14,9 +14,11 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  if (user) {
-    navigate("/", { replace: true });
-  }
+  useEffect(() => {
+    if (user) {
+      navigate("/", { replace: true });
+    }
+  }, [user, navigate]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -25,9 +27,9 @@ export default function Login() {
 
     try {
       if (mode === "login") {
-        await loginUser(email, password);
+        await loginUser(email.trim(), password);
       } else {
-        await registerUser(email, password);
+        await registerUser(email.trim(), password);
       }
 
       navigate("/", { replace: true });
@@ -67,16 +69,19 @@ export default function Login() {
 
         <form onSubmit={handleSubmit}>
           <label htmlFor="email">البريد الإلكتروني</label>
+
           <input
             id="email"
             type="email"
             placeholder="name@example.com"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
+            autoComplete="email"
             required
           />
 
           <label htmlFor="password">كلمة المرور</label>
+
           <input
             id="password"
             type="password"
@@ -84,6 +89,11 @@ export default function Login() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             minLength={6}
+            autoComplete={
+              mode === "login"
+                ? "current-password"
+                : "new-password"
+            }
             required
           />
 
