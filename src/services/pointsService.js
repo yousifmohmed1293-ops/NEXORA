@@ -34,6 +34,17 @@ export async function getPointsPackages() {
   return result;
 }
 
+// جلب وسائل الدفع المفعّلة
+export async function getPaymentMethods() {
+  const result = await api.get("/payment-methods");
+
+  if (result.success === false) {
+    throw new Error(result.message || "تعذر تحميل وسائل الدفع.");
+  }
+
+  return result;
+}
+
 // إرسال طلب شراء نقاط
 export async function requestPointsPurchase(
   packageId,
