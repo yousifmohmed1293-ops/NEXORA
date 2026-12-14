@@ -1,6 +1,8 @@
 
 import React, { useEffect, useState } from "react";
+
 import {
+  verifyAdminAccess,
   getAdminUsers,
   manageUser,
   getPointsOrders,
@@ -26,6 +28,7 @@ const sections = [
 export default function Admin() {
   const [section, setSection] = useState("overview");
   const [loading, setLoading] = useState(true);
+  const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -96,7 +99,13 @@ export default function Admin() {
 
       if (failed.length === results.length) {
         throw new Error(
-          "تعذر تحميل لوحة التحكم. تأكد من صلاحيات المالك وإعدادات الخادم."
+          "تعذر تحميل لوحة التحكم. تأكد من إعدادات الخادم وصلاحيات المالك."
+        );
+      }
+
+      if (failed.length > 0) {
+        setError(
+          "تم تحميل بعض البيانات، لكن هناك أقسام لم يتم تحميلها. حاول التحديث."
         );
       }
     } catch (err) {
@@ -106,8 +115,34 @@ export default function Admin() {
     }
   }
 
+  // التحقق من المالك قبل تحميل بيانات لوحة التحكم
   useEffect(() => {
-    loadDashboard();
+    let active = true;
+
+    async function initializeAdmin() {
+      try {
+        await verifyAdminAccess();
+
+        if (!active) return;
+
+        setAuthorized(true);
+        await loadDashboard();
+      } catch (err) {
+        if (!active) return;
+
+        setAuthorized(false);
+        setError(
+          err.message || "ليس لديك صلاحية دخول لوحة التحكم."
+        );
+        setLoading(false);
+      }
+    }
+
+    initializeAdmin();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   function notify(message) {
@@ -184,7 +219,10 @@ export default function Admin() {
       });
 
       setGeneratedCodes(result.codes || []);
-      notify("تم إنشاء الأكواد. احتفظ بها الآن لأنها تظهر لك مرة واحدة.");
+      notify(
+        "تم إنشاء الأكواد. احتفظ بها الآن لأنها تظهر لك مرة واحدة."
+      );
+
       await loadDashboard();
     } catch (err) {
       setError(err.message || "تعذر إنشاء الأكواد.");
@@ -278,9 +316,11 @@ export default function Admin() {
     return users.map((user) => (
       <article style={card} key={user.uid}>
         <strong>{user.email || "مستخدم بدون بريد"}</strong>
+
         <p style={{ color: "#9da9c3", fontSize: 12 }}>
           UID: {user.uid}
         </p>
+
         <p>الرصيد: {user.points || 0} نقطة</p>
         <p>الحالة: {statusLabel(user.status)}</p>
 
@@ -304,10 +344,12 @@ export default function Admin() {
     return orders.map((order) => (
       <article style={card} key={order.orderId}>
         <strong>{order.email}</strong>
+
         <p>النقاط: {order.points}</p>
         <p>المبلغ: {order.amount} {order.currency || "EGP"}</p>
         <p>بيانات التحويل: {order.paymentReference}</p>
         <p>الحالة: {statusLabel(order.status)}</p>
+
         <p style={{ color: "#8995b0", fontSize: 12 }}>
           {formatDate(order.createdAt)}
         </p>
@@ -339,6 +381,7 @@ export default function Admin() {
     return requests.map((request) => (
       <article style={card} key={request.id}>
         <strong>{request.email}</strong>
+
         <p>الباقة: {request.planName}</p>
         <p>السعر: {request.price} جنيه</p>
         <p>المدة: {request.durationDays} يوم</p>
@@ -376,6 +419,7 @@ export default function Admin() {
           <h3>إنشاء أكواد تفعيل جديدة</h3>
 
           <label>عدد النقاط لكل كود</label>
+
           <input
             style={input}
             type="number"
@@ -386,6 +430,7 @@ export default function Admin() {
           />
 
           <label>عدد الأكواد</label>
+
           <input
             style={input}
             type="number"
@@ -403,31 +448,50 @@ export default function Admin() {
         {generatedCodes.length > 0 && (
           <section style={card}>
             <h3>الأكواد الجديدة - احفظها الآن</h3>
-            {generatedCodes.map((code, index) => (
-              <p key={index} style={{ wordBreak: "break-all" }}>
-                {typeof code === "string" ? code : code.code}
-                <button
-                  style={button}
-                  onClick={() => {
-                    const value =
-                      typeof code === "string" ? code : code.code;
-                    navigator.clipboard?.writeText(value);
-                    notify("تم نسخ الكود.");
-                  }}
-                >
-                  نسخ
-                </button>
-              </p>
-            ))}
+
+            {generatedCodes.map((code, index) => {
+              const value =
+                typeof code === "string" ? code : code.code;
+
+              return (
+                <p key={index} style={{ wordBreak: "break-all" }}>
+                  {value}
+
+                  <button
+                    style={button}
+                    onClick={() => {
+                      if (navigator.clipboard?.writeText) {
+                        navigator.clipboard.writeText(value);
+                        notify("تم نسخ الكود.");
+                      } else {
+                        setError("تعذر النسخ تلقائيًا من هذا المتصفح.");
+                      }
+                    }}
+                  >
+                    نسخ
+                  </button>
+                </p>
+              );
+            })}
           </section>
         )}
 
         {codes.map((code) => (
           <article style={card} key={code.id}>
             <strong>كود تفعيل</strong>
+
             <p>النقاط: {code.points}</p>
             <p>الاستخدامات: {code.uses || 0} / {code.maxUses}</p>
-            <p>الحالة: {code.revoked ? "ملغي نهائيًا" : code.enabled ? "مفعّل" : "معطّل"}</p>
+
+            <p>
+              الحالة: {
+                code.revoked
+                  ? "ملغي نهائيًا"
+                  : code.enabled
+                    ? "مفعّل"
+                    : "معطّل"
+              }
+            </p>
 
             {!code.revoked && (
               <>
@@ -463,6 +527,7 @@ export default function Admin() {
         <h3>إعدادات المنصة</h3>
 
         <label>اسم الموقع</label>
+
         <input
           style={input}
           value={settings.siteName || ""}
@@ -484,6 +549,8 @@ export default function Admin() {
           وضع الصيانة
         </label>
 
+        <br />
+
         <label>
           <input
             type="checkbox"
@@ -497,6 +564,7 @@ export default function Admin() {
         </label>
 
         <label>رسالة الصيانة</label>
+
         <textarea
           style={{ ...input, minHeight: 90 }}
           value={settings.maintenanceMessage || ""}
@@ -524,6 +592,7 @@ export default function Admin() {
         </label>
 
         <label>عنوان الإعلان</label>
+
         <input
           style={input}
           value={settings.announcement?.title || ""}
@@ -537,6 +606,7 @@ export default function Admin() {
         />
 
         <label>نص الإعلان</label>
+
         <textarea
           style={{ ...input, minHeight: 90 }}
           value={settings.announcement?.message || ""}
@@ -556,25 +626,59 @@ export default function Admin() {
     );
   }
 
+  // لا تعرض لوحة التحكم قبل نجاح التحقق من المالك
+  if (!loading && !authorized) {
+    return (
+      <main
+        dir="rtl"
+        style={{
+          minHeight: "100vh",
+          background: "#080c18",
+          color: "#f2f5ff",
+          display: "grid",
+          placeItems: "center",
+          padding: 20,
+          textAlign: "center",
+          fontFamily: "Arial, sans-serif"
+        }}
+      >
+        <div>
+          <h2>NEXORA</h2>
+          <p>
+            {error || "ليس لديك صلاحية الوصول إلى لوحة التحكم."}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main dir="rtl" style={{
-      minHeight: "100vh",
-      background: "#080c18",
-      color: "#f2f5ff",
-      padding: "18px 13px",
-      fontFamily: "Arial, sans-serif"
-    }}>
+    <main
+      dir="rtl"
+      style={{
+        minHeight: "100vh",
+        background: "#080c18",
+        color: "#f2f5ff",
+        padding: "18px 13px",
+        fontFamily: "Arial, sans-serif"
+      }}
+    >
       <div style={{ maxWidth: 950, margin: "auto" }}>
-        <header style={{
-          ...card,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 10
-        }}>
+        <header
+          style={{
+            ...card,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10
+          }}
+        >
           <div>
-            <h1 style={{ margin: 0, letterSpacing: 3 }}>NEXORA</h1>
+            <h1 style={{ margin: 0, letterSpacing: 3 }}>
+              NEXORA
+            </h1>
+
             <p style={{ color: "#00d4ff", fontSize: 11 }}>
               OWNER CONTROL CENTER
             </p>
@@ -585,12 +689,14 @@ export default function Admin() {
           </button>
         </header>
 
-        <nav style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 7,
-          marginBottom: 18
-        }}>
+        <nav
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 7,
+            marginBottom: 18
+          }}
+        >
           {sections.map(([id, label]) => (
             <button
               key={id}
@@ -599,7 +705,9 @@ export default function Admin() {
                 background: section === id
                   ? "linear-gradient(120deg,#7438b8,#087f9c)"
                   : "#151b2d",
-                borderColor: section === id ? "#00d4ff" : "#28344d"
+                borderColor: section === id
+                  ? "#00d4ff"
+                  : "#28344d"
               }}
               onClick={() => setSection(id)}
             >
@@ -621,17 +729,22 @@ export default function Admin() {
         )}
 
         {loading ? (
-          <div style={card}>جاري تحميل لوحة التحكم...</div>
+          <div style={card}>
+            جاري تحميل لوحة التحكم...
+          </div>
         ) : (
           <>
             {section === "overview" && (
               <>
                 <h2>نظرة عامة</h2>
-                <div style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit,minmax(135px,1fr))",
-                  gap: 10
-                }}>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit,minmax(135px,1fr))",
+                    gap: 10
+                  }}
+                >
                   {[
                     ["المستخدمون", users.length],
                     ["طلبات النقاط المعلقة", pendingOrders],
@@ -642,15 +755,19 @@ export default function Admin() {
                       <p style={{ color: "#a5b2ce", fontSize: 12 }}>
                         {label}
                       </p>
-                      <strong style={{
-                        fontSize: 28,
-                        color: "#00d4ff"
-                      }}>
+
+                      <strong
+                        style={{
+                          fontSize: 28,
+                          color: "#00d4ff"
+                        }}
+                      >
                         {value}
                       </strong>
                     </div>
                   ))}
                 </div>
+
                 <p style={{ color: "#9da9c3" }}>
                   من هنا تقدر تدير حسابات المستخدمين والطلبات وإعدادات المنصة.
                 </p>
@@ -660,21 +777,27 @@ export default function Admin() {
             {section === "users" && (
               <>
                 <h2>إدارة المستخدمين</h2>
-                {users.length ? renderUsers() : <p>لا يوجد مستخدمون لعرضهم.</p>}
+                {users.length
+                  ? renderUsers()
+                  : <p>لا يوجد مستخدمون لعرضهم.</p>}
               </>
             )}
 
             {section === "points" && (
               <>
                 <h2>طلبات شراء النقاط</h2>
-                {orders.length ? renderOrders() : <p>لا توجد طلبات.</p>}
+                {orders.length
+                  ? renderOrders()
+                  : <p>لا توجد طلبات.</p>}
               </>
             )}
 
             {section === "subscriptions" && (
               <>
                 <h2>طلبات الاشتراكات</h2>
-                {requests.length ? renderSubscriptions() : <p>لا توجد طلبات.</p>}
+                {requests.length
+                  ? renderSubscriptions()
+                  : <p>لا توجد طلبات.</p>}
               </>
             )}
 
@@ -684,12 +807,14 @@ export default function Admin() {
           </>
         )}
 
-        <footer style={{
-          textAlign: "center",
-          color: "#68738e",
-          padding: "25px 5px",
-          fontSize: 11
-        }}>
+        <footer
+          style={{
+            textAlign: "center",
+            color: "#68738e",
+            padding: "25px 5px",
+            fontSize: 11
+          }}
+        >
           NEXORA OWNER PANEL · SECURE SERVER AUTHORIZATION
         </footer>
       </div>
