@@ -1,4 +1,3 @@
-
 import {
   adminDb,
   verifyOwner
@@ -62,6 +61,8 @@ export default async function handler(req, res) {
         }
 
         if (
+          typeof request.uid !== "string" ||
+          !request.uid.trim() ||
           !Number.isSafeInteger(request.points) ||
           request.points < 0 ||
           !Number.isSafeInteger(request.durationDays) ||
@@ -94,6 +95,11 @@ export default async function handler(req, res) {
         }
 
         const userData = userSnapshot.data();
+
+        if (userData.status === "suspended") {
+          throw new Error("USER_SUSPENDED");
+        }
+
         const currentPoints = userData.points ?? 0;
 
         if (
@@ -112,6 +118,7 @@ export default async function handler(req, res) {
         const now = new Date();
 
         const currentEnd = userData.subscription?.activeUntil;
+
         const currentEndDate = currentEnd?.toDate
           ? currentEnd.toDate()
           : currentEnd instanceof Date
@@ -119,7 +126,9 @@ export default async function handler(req, res) {
             : null;
 
         const startDate =
-          currentEndDate && currentEndDate > now
+          currentEndDate &&
+          Number.isFinite(currentEndDate.getTime()) &&
+          currentEndDate > now
             ? currentEndDate
             : now;
 
@@ -171,10 +180,13 @@ export default async function handler(req, res) {
     });
 
   } catch (error) {
+    console.error("Subscription review error:", error);
+
     const knownErrors = {
       REQUEST_NOT_FOUND: [404, "Subscription request not found"],
       REQUEST_ALREADY_REVIEWED: [409, "Request already reviewed"],
       USER_NOT_FOUND: [404, "User not found"],
+      USER_SUSPENDED: [403, "User account is suspended"],
       ALREADY_CREDITED: [409, "Points already credited"],
       INVALID_PLAN_DATA: [400, "Invalid subscription data"],
       INVALID_BALANCE: [400, "Invalid points balance"]
