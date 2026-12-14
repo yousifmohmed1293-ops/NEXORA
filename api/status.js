@@ -8,18 +8,24 @@ export default async function handler(req, res) {
     res.setHeader("Allow", "GET");
 
     return res.status(405).json({
+      success: false,
       error: "Method not allowed"
     });
   }
 
   try {
-    const snapshot = await adminDb
-      .collection("settings")
-      .doc("platform")
-      .get();
+    const [platformSnapshot, brandingSnapshot] =
+      await Promise.all([
+        adminDb.collection("settings").doc("platform").get(),
+        adminDb.collection("settings").doc("branding").get()
+      ]);
 
-    const settings = snapshot.exists
-      ? snapshot.data()
+    const settings = platformSnapshot.exists
+      ? platformSnapshot.data()
+      : {};
+
+    const branding = brandingSnapshot.exists
+      ? brandingSnapshot.data()
       : {};
 
     const announcement = settings.announcement || {};
@@ -36,17 +42,47 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       success: true,
-      siteName: settings.siteName || "NEXORA",
-      maintenanceMode: settings.maintenanceMode === true,
+
+      siteName:
+        branding.siteName ||
+        settings.siteName ||
+        "NEXORA",
+
+      tagline:
+        branding.tagline ||
+        "THE NEXT LEVEL OF INTELLIGENCE",
+
+      logoUrl:
+        branding.logoUrl ||
+        settings.logoUrl ||
+        "",
+
+      primaryColor:
+        branding.primaryColor ||
+        "#A855F7",
+
+      secondaryColor:
+        branding.secondaryColor ||
+        "#00D4FF",
+
+      maintenanceMode:
+        settings.maintenanceMode === true,
+
       maintenanceMessage:
         settings.maintenanceMessage ||
         "NEXORA is temporarily under maintenance.",
-      aiEnabled: settings.aiEnabled !== false,
-      logoUrl: settings.logoUrl || "",
+
+      aiEnabled:
+        settings.aiEnabled !== false,
+
       announcement: {
         enabled: announcementActive,
-        title: announcementActive ? announcement.title || "" : "",
-        message: announcementActive ? announcement.message || "" : ""
+        title: announcementActive
+          ? announcement.title || ""
+          : "",
+        message: announcementActive
+          ? announcement.message || ""
+          : ""
       }
     });
 
