@@ -9,7 +9,9 @@ export default async function handler(req, res) {
 
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
+
     return res.status(405).json({
+      success: false,
       error: "Method not allowed"
     });
   }
@@ -39,14 +41,18 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       success: true,
+      history: transactions,
       transactions
     });
 
   } catch (error) {
+    console.error("Points history error:", error);
+
     const status =
       error.message === "UNAUTHORIZED" ? 401 : 500;
 
     return res.status(status).json({
+      success: false,
       error: "Unable to load points history"
     });
   }
