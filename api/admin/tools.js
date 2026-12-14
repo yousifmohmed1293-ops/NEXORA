@@ -41,12 +41,35 @@ export default async function handler(req, res) {
 
     if (req.method === "GET") {
       const snapshot = await toolsRef.get();
+      let tools = snapshot.exists
+        ? snapshot.data().items || []
+        : [];
+
+      if (!tools.some((tool) => tool.id === "tofas")) {
+        tools = [
+          ...tools,
+          {
+            id: "tofas",
+            name: "TOFAS",
+            category: "Browser",
+            description: "يفحص محتوى الصفحة ويحل الأسئلة الظاهرة فقط.",
+            enabled: true,
+            isFree: false,
+            price: 0,
+            pointsCost: 1,
+            dailyLimit: 0
+          }
+        ];
+
+        await toolsRef.set({
+          items: tools,
+          updatedAt: new Date()
+        });
+      }
 
       return res.status(200).json({
         success: true,
-        tools: snapshot.exists
-          ? snapshot.data().items || []
-          : []
+        tools
       });
     }
 
