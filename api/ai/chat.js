@@ -13,7 +13,9 @@ import {
 async function reservePoints(uid, requestId, toolId) {
   const userRef = adminDb.collection("users").doc(uid);
   const settingsRef = adminDb.collection("settings").doc("tools");
-  const ledgerRef = adminDb.collection("pointsLedger").doc(`${toolId}_${requestId}`);
+  const ledgerRef = adminDb
+    .collection("pointsLedger")
+    .doc(`${toolId}_${requestId}`);
 
   const settingsSnapshot = await settingsRef.get();
   const tools = settingsSnapshot.exists
@@ -27,15 +29,38 @@ async function reservePoints(uid, requestId, toolId) {
   }
 
   const cost = tool.isFree === true ? 0 : tool.pointsCost;
+  const dailyLimit = tool.dailyLimit ?? 0;
 
   if (!Number.isSafeInteger(cost) || cost < 0) {
     throw new Error("INVALID_AI_COST");
   }
 
+  if (
+    !Number.isSafeInteger(dailyLimit) ||
+    dailyLimit < 0
+  ) {
+    throw new Error("INVALID_DAILY_LIMIT");
+  }
+
+  const now = new Date();
+  const dayKey = now.toISOString().slice(0, 10);
+
+  const usageRef = dailyLimit > 0
+    ? adminDb
+        .collection("toolDailyUsage")
+        .doc(`${uid}_${toolId}_${dayKey}`)
+    : null;
+
   return adminDb.runTransaction(async (transaction) => {
     const userSnapshot = await transaction.get(userRef);
 
-    if (!userSnapshot.exists) throw new Error("PROFILE_NOT_FOUND");
+    if (!userSnapshot.exists) {
+      throw new Error("PROFILE_NOT_FOUND");
+    }
+
+    const usageSnapshot = usageRef
+      ? await transaction.get(usageRef)
+      : null;
 
     const profile = userSnapshot.data();
 
@@ -45,7 +70,10 @@ async function reservePoints(uid, requestId, toolId) {
 
     const currentPoints = profile.points ?? 0;
 
-    if (!Number.isSafeInteger(currentPoints) || currentPoints < 0) {
+    if (
+      !Number.isSafeInteger(currentPoints) ||
+      currentPoints < 0
+    ) {
       throw new Error("INVALID_BALANCE");
     }
 
@@ -53,13 +81,47 @@ async function reservePoints(uid, requestId, toolId) {
       throw new Error("INSUFFICIENT_POINTS");
     }
 
+    let currentUsage = 0;
+
+    if (usageSnapshot?.exists) {
+      currentUsage = usageSnapshot.data().count ?? 0;
+
+      if (
+        !Number.isSafeInteger(currentUsage) ||
+        currentUsage < 0
+      ) {
+        throw new Error("INVALID_USAGE_COUNT");
+      }
+    }
+
+    if (
+      dailyLimit > 0 &&
+      currentUsage >= dailyLimit
+    ) {
+      throw new Error("DAILY_LIMIT_REACHED");
+    }
+
     const newBalance = currentPoints - cost;
 
     if (cost > 0) {
       transaction.update(userRef, {
         points: newBalance,
-        updatedAt: new Date()
+        updatedAt: now
       });
+    }
+
+    if (usageRef) {
+      transaction.set(
+        usageRef,
+        {
+          uid,
+          toolId,
+          day: dayKey,
+          count: currentUsage + 1,
+          updatedAt: now
+        },
+        { merge: true }
+      );
     }
 
     transaction.create(ledgerRef, {
@@ -70,17 +132,28 @@ async function reservePoints(uid, requestId, toolId) {
       balanceAfter: newBalance,
       status: "pending",
       requestId,
-      createdAt: new Date()
+      createdAt: now
     });
 
-    return { cost, newBalance, ledgerRef, userRef };
+    return {
+      cost,
+      newBalance,
+      ledgerRef,
+      userRef,
+      usageRef
+    };
   });
 }
 
 async function refundPoints(charge) {
   if (!charge) return;
 
-  const { cost, ledgerRef, userRef } = charge;
+  const {
+    cost,
+    ledgerRef,
+    userRef,
+    usageRef
+  } = charge;
 
   await adminDb.runTransaction(async (transaction) => {
     const ledgerSnapshot = await transaction.get(ledgerRef);
@@ -88,13 +161,27 @@ async function refundPoints(charge) {
     if (
       !ledgerSnapshot.exists ||
       ledgerSnapshot.data().status !== "pending"
-    ) return;
+    ) {
+      return;
+    }
+
+    const usageSnapshot = usageRef
+      ? await transaction.get(usageRef)
+      : null;
+
+    let userSnapshot = null;
 
     if (cost > 0) {
-      const userSnapshot = await transaction.get(userRef);
+      userSnapshot = await transaction.get(userRef);
 
-      if (!userSnapshot.exists) throw new Error("PROFILE_NOT_FOUND");
+      if (!userSnapshot.exists) {
+        throw new Error("PROFILE_NOT_FOUND");
+      }
+    }
 
+    let newBalance = null;
+
+    if (cost > 0) {
       const currentPoints = userSnapshot.data().points ?? 0;
 
       if (
@@ -105,7 +192,7 @@ async function refundPoints(charge) {
         throw new Error("INVALID_BALANCE");
       }
 
-      const newBalance = currentPoints + cost;
+      newBalance = currentPoints + cost;
 
       transaction.update(userRef, {
         points: newBalance,
@@ -124,6 +211,20 @@ async function refundPoints(charge) {
         requestId: ledgerSnapshot.data().requestId,
         createdAt: new Date()
       });
+    }
+
+    if (usageRef && usageSnapshot?.exists) {
+      const currentUsage = usageSnapshot.data().count ?? 0;
+
+      if (
+        Number.isSafeInteger(currentUsage) &&
+        currentUsage > 0
+      ) {
+        transaction.update(usageRef, {
+          count: currentUsage - 1,
+          updatedAt: new Date()
+        });
+      }
     }
 
     transaction.update(ledgerRef, {
@@ -145,7 +246,10 @@ export default async function handler(req, res) {
 
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
-    return res.status(405).json({ error: "Method not allowed" });
+
+    return res.status(405).json({
+      error: "Method not allowed"
+    });
   }
 
   const allowed = await checkPlatformAccess(req, res, {
@@ -168,7 +272,9 @@ export default async function handler(req, res) {
     } = req.body || {};
 
     if (!["chat", "tofas"].includes(task)) {
-      return res.status(400).json({ error: "Invalid AI task" });
+      return res.status(400).json({
+        error: "Invalid AI task"
+      });
     }
 
     if (
@@ -176,7 +282,9 @@ export default async function handler(req, res) {
       message.length > 12000 ||
       (task === "chat" && !message.trim())
     ) {
-      return res.status(400).json({ error: "Invalid message" });
+      return res.status(400).json({
+        error: "Invalid message"
+      });
     }
 
     if (
@@ -214,7 +322,11 @@ export default async function handler(req, res) {
       });
     }
 
-    if (task === "tofas" && !imageData && !pageContext.trim()) {
+    if (
+      task === "tofas" &&
+      !imageData &&
+      !pageContext.trim()
+    ) {
       return res.status(400).json({
         error: "لم يصل محتوى الصفحة أو صورة الشاشة."
       });
@@ -231,7 +343,11 @@ export default async function handler(req, res) {
     const requestId = randomUUID();
     const toolId = task === "tofas" ? "tofas" : "ai-chat";
 
-    charge = await reservePoints(user.uid, requestId, toolId);
+    charge = await reservePoints(
+      user.uid,
+      requestId,
+      toolId
+    );
 
     const instructions = task === "tofas"
       ? [
@@ -267,7 +383,12 @@ export default async function handler(req, res) {
           ].join("\n")
         : message.trim();
 
-    const content = [{ type: "input_text", text: textContent }];
+    const content = [
+      {
+        type: "input_text",
+        text: textContent
+      }
+    ];
 
     if (imageData) {
       content.push({
@@ -283,14 +404,20 @@ export default async function handler(req, res) {
             role: item.role,
             content: item.content
           })),
-          { role: "user", content }
+          {
+            role: "user",
+            content
+          }
         ]
       : [
           ...history.map((item) => ({
             role: item.role,
             content: item.content
           })),
-          { role: "user", content: textContent }
+          {
+            role: "user",
+            content: textContent
+          }
         ];
 
     const response = await fetch(
@@ -317,6 +444,7 @@ export default async function handler(req, res) {
 
     if (!response.ok) {
       console.error("AI provider error:", result);
+
       await refundPoints(charge);
       charge = null;
 
@@ -370,18 +498,50 @@ export default async function handler(req, res) {
         503,
         "الأداة غير مضافة أو غير مفعّلة في لوحة التحكم."
       ],
-      INVALID_AI_COST: [500, "إعداد تكلفة الأداة غير صحيح."],
-      PROFILE_NOT_FOUND: [404, "حساب المستخدم غير جاهز."],
-      ACCOUNT_SUSPENDED: [403, "حسابك موقوف."],
-      INVALID_BALANCE: [400, "رصيد النقاط غير صالح."],
-      INSUFFICIENT_POINTS: [402, "رصيد النقاط لا يكفي."],
-      UNAUTHORIZED: [401, "يجب تسجيل الدخول أولاً."]
+      INVALID_AI_COST: [
+        500,
+        "إعداد تكلفة الأداة غير صحيح."
+      ],
+      INVALID_DAILY_LIMIT: [
+        500,
+        "إعداد الحد اليومي غير صحيح."
+      ],
+      INVALID_USAGE_COUNT: [
+        500,
+        "عداد الاستخدام اليومي غير صالح."
+      ],
+      DAILY_LIMIT_REACHED: [
+        429,
+        "وصلت إلى الحد اليومي المسموح لاستخدام هذه الأداة. حاول مرة أخرى غدًا."
+      ],
+      PROFILE_NOT_FOUND: [
+        404,
+        "حساب المستخدم غير جاهز."
+      ],
+      ACCOUNT_SUSPENDED: [
+        403,
+        "حسابك موقوف."
+      ],
+      INVALID_BALANCE: [
+        400,
+        "رصيد النقاط غير صالح."
+      ],
+      INSUFFICIENT_POINTS: [
+        402,
+        "رصيد النقاط لا يكفي."
+      ],
+      UNAUTHORIZED: [
+        401,
+        "يجب تسجيل الدخول أولاً."
+      ]
     };
 
     const known = errors[error.message];
 
     return res.status(known ? known[0] : 500).json({
-      error: known ? known[1] : "تعذر معالجة طلبك حاليًا."
+      error: known
+        ? known[1]
+        : "تعذر معالجة طلبك حاليًا."
     });
   }
 }
