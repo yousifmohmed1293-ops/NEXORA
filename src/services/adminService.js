@@ -1,6 +1,17 @@
 
 import api from "./apiClient.js";
 
+// التحقق من صلاحية المالك من الخادم
+export async function verifyAdminAccess() {
+  const result = await api.get("/admin/verify");
+
+  if (!result.success || result.isOwner !== true) {
+    throw new Error("هذه الصفحة مخصصة لمالك الموقع فقط.");
+  }
+
+  return result;
+}
+
 // المستخدمون
 export async function getAdminUsers() {
   return api.get("/admin/users");
@@ -72,7 +83,7 @@ export async function saveSubscriptionPlans(plans) {
   return api.put("/admin/plans", { plans });
 }
 
-// إعدادات المنصة
+// إعدادات الموقع
 export async function getAdminSettings() {
   return api.get("/admin/settings");
 }
@@ -81,7 +92,6 @@ export async function saveAdminSettings(settings) {
   return api.put("/admin/settings", settings);
 }
 
-// سجل الإدارة
 export async function getAdminAudit() {
   return api.get("/admin/audit");
 }
