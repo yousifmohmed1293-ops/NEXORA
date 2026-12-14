@@ -1,6 +1,5 @@
 
 import {
-  adminAuth,
   adminDb,
   verifyUser
 } from "./firebaseAdmin.js";
@@ -59,10 +58,19 @@ export async function checkPlatformAccess(
         .doc(user.uid)
         .get();
 
-      if (
-        userSnapshot.exists &&
-        userSnapshot.data().status === "suspended"
-      ) {
+      if (!userSnapshot.exists) {
+        res.status(403).json({
+          error: "ACCOUNT_PROFILE_MISSING",
+          message:
+            "Your account profile could not be verified."
+        });
+
+        return false;
+      }
+
+      const profile = userSnapshot.data();
+
+      if (profile.status === "suspended") {
         res.status(403).json({
           error: "ACCOUNT_SUSPENDED",
           message: "Your account has been suspended."
@@ -75,10 +83,16 @@ export async function checkPlatformAccess(
     return true;
 
   } catch (error) {
-    res.status(
-      error.message === "UNAUTHORIZED" ? 401 : 500
-    ).json({
-      error: "Unable to verify platform access"
+    const unauthorized =
+      error.message === "UNAUTHORIZED" ||
+      error.code === "auth/argument-error" ||
+      error.code === "auth/id-token-expired" ||
+      error.code === "auth/invalid-id-token";
+
+    res.status(unauthorized ? 401 : 500).json({
+      error: unauthorized
+        ? "UNAUTHORIZED"
+        : "Unable to verify platform access"
     });
 
     return false;
