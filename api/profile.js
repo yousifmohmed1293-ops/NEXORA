@@ -1,5 +1,8 @@
 
-import { adminAuth, adminDb } from "./_lib/firebaseAdmin.js";
+import {
+  adminDb,
+  verifyUser
+} from "./_lib/firebaseAdmin.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -14,21 +17,11 @@ export default async function handler(req, res) {
   }
 
   try {
-    const authorization = req.headers.authorization || "";
-
-    if (!authorization.startsWith("Bearer ")) {
-      return res.status(401).json({
-        success: false,
-        error: "Unauthorized"
-      });
-    }
-
-    const token = authorization.slice(7);
-    const decoded = await adminAuth.verifyIdToken(token);
+    const user = await verifyUser(req);
 
     const userRef = adminDb
       .collection("users")
-      .doc(decoded.uid);
+      .doc(user.uid);
 
     if (req.method === "POST") {
       await adminDb.runTransaction(async (transaction) => {
@@ -36,12 +29,18 @@ export default async function handler(req, res) {
 
         if (!snapshot.exists) {
           transaction.create(userRef, {
-            uid: decoded.uid,
-            email: decoded.email || "",
+            uid: user.uid,
+            email: user.email || "",
             points: 0,
             status: "active",
             createdAt: new Date()
           });
+
+          return;
+        }
+
+        if (snapshot.data().status === "suspended") {
+          throw new Error("ACCOUNT_SUSPENDED");
         }
       });
     }
@@ -55,6 +54,13 @@ export default async function handler(req, res) {
       });
     }
 
+    if (snapshot.data().status === "suspended") {
+      return res.status(403).json({
+        success: false,
+        error: "ACCOUNT_SUSPENDED"
+      });
+    }
+
     return res.status(200).json({
       success: true,
       profile: snapshot.data()
@@ -63,9 +69,23 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("Profile API error:", error);
 
-    return res.status(500).json({
+    const status =
+      error.message === "UNAUTHORIZED" ||
+      error.code === "auth/id-token-expired" ||
+      error.code === "auth/invalid-id-token"
+        ? 401
+        : error.message === "ACCOUNT_SUSPENDED"
+          ? 403
+          : 500;
+
+    return res.status(status).json({
       success: false,
-      error: "Unable to load or create user profile"
+      error:
+        status === 401
+          ? "Unauthorized"
+          : status === 403
+            ? "ACCOUNT_SUSPENDED"
+            : "Unable to load or create user profile"
     });
   }
 }
