@@ -50,6 +50,11 @@ export async function reviewPointsOrder(orderId, decision) {
   return api.post("/points/review", { orderId, decision });
 }
 
+// باقات النقاط
+export async function getPointsPackages() {
+  return api.get("/points/packages");
+}
+
 export async function savePointsPackages(packages) {
   if (!Array.isArray(packages)) {
     throw new Error("قائمة الباقات غير صحيحة.");
