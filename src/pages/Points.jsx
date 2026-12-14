@@ -5,6 +5,7 @@ import {
   getPointsBalance,
   getPointsHistory,
   getPointsPackages,
+  getPaymentMethods,
   requestPointsPurchase,
   redeemPointsCode
 } from "../services/pointsService.js";
@@ -13,6 +14,7 @@ export default function Points() {
   const [balance, setBalance] = useState(0);
   const [packages, setPackages] = useState([]);
   const [history, setHistory] = useState([]);
+  const [paymentMethods, setPaymentMethods] = useState([]);
 
   const [selectedPackage, setSelectedPackage] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
@@ -28,12 +30,17 @@ export default function Points() {
     setError("");
 
     try {
-      const [balanceData, packageData, historyData] =
-        await Promise.all([
-          getPointsBalance(),
-          getPointsPackages(),
-          getPointsHistory()
-        ]);
+      const [
+        balanceData,
+        packageData,
+        historyData,
+        paymentData
+      ] = await Promise.all([
+        getPointsBalance(),
+        getPointsPackages(),
+        getPointsHistory(),
+        getPaymentMethods()
+      ]);
 
       setBalance(
         balanceData.points ??
@@ -50,6 +57,14 @@ export default function Points() {
       setHistory(
         Array.isArray(historyData.history)
           ? historyData.history
+          : Array.isArray(historyData.transactions)
+            ? historyData.transactions
+            : []
+      );
+
+      setPaymentMethods(
+        Array.isArray(paymentData.methods)
+          ? paymentData.methods
           : []
       );
     } catch (err) {
@@ -167,7 +182,8 @@ export default function Points() {
     },
     muted: {
       color: "#a5a8c2",
-      fontSize: "14px"
+      fontSize: "14px",
+      lineHeight: 1.8
     }
   };
 
@@ -186,6 +202,7 @@ export default function Points() {
     <main style={styles.page}>
       <div style={styles.container}>
         <h1 style={styles.heading}>محفظة النقاط</h1>
+
         <p style={styles.muted}>
           تابع رصيدك واطلب نقاطًا جديدة واستخدم أكواد التفعيل.
         </p>
@@ -207,6 +224,7 @@ export default function Points() {
           background: "linear-gradient(120deg,#28165a,#102e49)"
         }}>
           <p style={styles.muted}>رصيدك الحالي</p>
+
           <h2 style={{
             fontSize: "42px",
             color: "#48dcff",
@@ -214,6 +232,7 @@ export default function Points() {
           }}>
             {Number(balance).toLocaleString("en-US")}
           </h2>
+
           <span style={styles.muted}>نقطة</span>
         </section>
 
@@ -225,48 +244,128 @@ export default function Points() {
               لا توجد باقات متاحة حاليًا.
             </p>
           ) : (
-            <form onSubmit={handlePurchase}>
-              <label>اختر الباقة</label>
+            <>
+              <h3 style={{ color: "#00d4ff" }}>
+                1. اختر باقة النقاط
+              </h3>
 
-              <select
-                value={selectedPackage}
-                onChange={(event) =>
-                  setSelectedPackage(event.target.value)
-                }
-                style={styles.input}
-              >
-                <option value="">اختر باقة النقاط</option>
+              <form onSubmit={handlePurchase}>
+                <label>الباقة المطلوبة</label>
 
-                {packages.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} - {item.points} نقطة - {item.price} جنيه
-                  </option>
-                ))}
-              </select>
+                <select
+                  value={selectedPackage}
+                  onChange={(event) =>
+                    setSelectedPackage(event.target.value)
+                  }
+                  style={styles.input}
+                >
+                  <option value="">اختر باقة النقاط</option>
 
-              <label>بيانات التحويل أو رقم العملية</label>
+                  {packages.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} - {item.points} نقطة - {item.price} جنيه
+                    </option>
+                  ))}
+                </select>
 
-              <input
-                value={paymentReference}
-                onChange={(event) =>
-                  setPaymentReference(event.target.value)
-                }
-                placeholder="اكتب رقم العملية أو بيانات التحويل"
-                style={styles.input}
-              />
+                <h3 style={{ color: "#00d4ff" }}>
+                  2. بيانات التحويل
+                </h3>
 
-              <button
-                type="submit"
-                disabled={busy}
-                style={styles.button}
-              >
-                {busy ? "جاري الإرسال..." : "إرسال طلب الشراء"}
-              </button>
+                {paymentMethods.length === 0 ? (
+                  <p style={styles.muted}>
+                    لا توجد وسائل دفع متاحة حاليًا.
+                    يرجى التواصل مع الدعم لمعرفة طريقة الدفع.
+                  </p>
+                ) : (
+                  paymentMethods.map((method) => (
+                    <div
+                      key={method.id}
+                      style={{
+                        ...styles.card,
+                        background: "#0b1020",
+                        borderColor: "#45416e",
+                        marginBottom: 12
+                      }}
+                    >
+                      <h3 style={{ color: "#48dcff" }}>
+                        {method.name}
+                      </h3>
 
-              <p style={styles.muted}>
-                لن تُضاف النقاط إلا بعد مراجعة المالك وتأكيد الدفع يدويًا.
-              </p>
-            </form>
+                      {method.accountName && (
+                        <p style={styles.muted}>
+                          اسم صاحب الحساب: {method.accountName}
+                        </p>
+                      )}
+
+                      {method.accountNumber && (
+                        <div>
+                          <p style={styles.muted}>
+                            رقم التحويل:
+                          </p>
+
+                          <strong
+                            dir="ltr"
+                            style={{
+                              display: "block",
+                              fontSize: 19,
+                              color: "#ffffff",
+                              letterSpacing: 1,
+                              overflowWrap: "anywhere"
+                            }}
+                          >
+                            {method.accountNumber}
+                          </strong>
+                        </div>
+                      )}
+
+                      {method.instructions && (
+                        <p style={styles.muted}>
+                          التعليمات: {method.instructions}
+                        </p>
+                      )}
+                    </div>
+                  ))
+                )}
+
+                <h3 style={{ color: "#00d4ff" }}>
+                  3. إثبات التحويل
+                </h3>
+
+                <label>
+                  رقم العملية أو بيانات التحويل
+                </label>
+
+                <input
+                  value={paymentReference}
+                  onChange={(event) =>
+                    setPaymentReference(event.target.value)
+                  }
+                  placeholder="اكتب رقم العملية أو بيانات التحويل"
+                  style={styles.input}
+                />
+
+                <button
+                  type="submit"
+                  disabled={busy || paymentMethods.length === 0}
+                  style={{
+                    ...styles.button,
+                    opacity:
+                      busy || paymentMethods.length === 0
+                        ? 0.6
+                        : 1
+                  }}
+                >
+                  {busy
+                    ? "جاري الإرسال..."
+                    : "إرسال طلب الشراء"}
+                </button>
+
+                <p style={styles.muted}>
+                  لن تُضاف النقاط إلا بعد مراجعة المالك وتأكيد الدفع يدويًا.
+                </p>
+              </form>
+            </>
           )}
         </section>
 
@@ -309,7 +408,10 @@ export default function Points() {
                   borderBottom: "1px solid #292b48"
                 }}
               >
-                <strong>{item.reason || item.type || "عملية نقاط"}</strong>
+                <strong>
+                  {item.reason || item.type || "عملية نقاط"}
+                </strong>
+
                 <p style={styles.muted}>
                   {item.amount ?? item.points ?? 0} نقطة
                 </p>
@@ -321,6 +423,7 @@ export default function Points() {
         <button
           onClick={loadData}
           style={styles.button}
+          disabled={busy}
         >
           تحديث البيانات
         </button>
