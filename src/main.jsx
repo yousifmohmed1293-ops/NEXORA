@@ -14,6 +14,7 @@ import {
 } from "firebase/auth";
 
 import { auth } from "./firebase.js";
+import { AuthProvider } from "./AuthContext.jsx";
 
 import Login from "./pages/Login.jsx";
 import Home from "./pages/Home.jsx";
@@ -68,6 +69,7 @@ function App() {
           await createUserProfile();
         } catch (error) {
           console.error("Profile setup error:", error);
+
           setProfileError(
             "تعذر تجهيز حسابك. حاول تسجيل الخروج والدخول مرة أخرى."
           );
@@ -85,6 +87,7 @@ function App() {
       <div className="nexora-loading">
         <h2>NEXORA</h2>
         <p>{profileError}</p>
+
         <button onClick={() => auth && signOut(auth)}>
           تسجيل الخروج
         </button>
@@ -95,6 +98,7 @@ function App() {
   function protectedPage(page) {
     if (loading) return <LoadingScreen />;
     if (!user) return <Navigate to="/login" replace />;
+
     return page;
   }
 
@@ -159,6 +163,8 @@ function App() {
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <AuthProvider>
+      <App />
+    </AuthProvider>
   </React.StrictMode>
 );
