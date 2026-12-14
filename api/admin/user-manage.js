@@ -1,5 +1,6 @@
 
 import {
+  adminAuth,
   adminDb,
   verifyOwner
 } from "../_lib/firebaseAdmin.js";
@@ -9,7 +10,9 @@ export default async function handler(req, res) {
 
   if (req.method !== "PATCH") {
     res.setHeader("Allow", "PATCH");
+
     return res.status(405).json({
+      success: false,
       error: "Method not allowed"
     });
   }
@@ -25,13 +28,24 @@ export default async function handler(req, res) {
       uid.length > 128
     ) {
       return res.status(400).json({
+        success: false,
         error: "Invalid user ID"
       });
     }
 
     if (!["suspend", "activate"].includes(action)) {
       return res.status(400).json({
+        success: false,
         error: "Invalid action"
+      });
+    }
+
+    const ownerUid = process.env.NEXORA_OWNER_UID;
+
+    if (ownerUid && uid === ownerUid) {
+      return res.status(403).json({
+        success: false,
+        error: "The owner account cannot be suspended."
       });
     }
 
@@ -39,44 +53,66 @@ export default async function handler(req, res) {
       .collection("users")
       .doc(uid);
 
-    const result = await adminDb.runTransaction(
-      async (transaction) => {
-        const snapshot = await transaction.get(userRef);
+    const profileSnapshot = await userRef.get();
 
-        if (!snapshot.exists) {
-          throw new Error("USER_NOT_FOUND");
-        }
+    if (!profileSnapshot.exists) {
+      return res.status(404).json({
+        success: false,
+        error: "User profile not found"
+      });
+    }
 
-        const status =
-          action === "suspend" ? "suspended" : "active";
+    const authUser = await adminAuth.getUser(uid);
 
-        transaction.update(userRef, {
-          status,
-          updatedAt: new Date(),
-          ...(action === "suspend"
-            ? { suspendedAt: new Date() }
-            : { suspendedAt: null })
+    const shouldDisable = action === "suspend";
+
+    await adminAuth.updateUser(uid, {
+      disabled: shouldDisable
+    });
+
+    try {
+      await userRef.update({
+        status: shouldDisable ? "suspended" : "active",
+        suspendedAt: shouldDisable ? new Date() : null,
+        updatedAt: new Date()
+      });
+    } catch (databaseError) {
+      // Restore the previous Firebase Auth state
+      // if updating the Firestore profile fails.
+      try {
+        await adminAuth.updateUser(uid, {
+          disabled: authUser.disabled === true
         });
-
-        return status;
+      } catch (rollbackError) {
+        console.error(
+          "User status rollback failed:",
+          rollbackError
+        );
       }
-    );
+
+      throw databaseError;
+    }
 
     return res.status(200).json({
       success: true,
       uid,
-      status: result
+      status: shouldDisable ? "suspended" : "active",
+      loginDisabled: shouldDisable
     });
 
   } catch (error) {
+    console.error("User management error:", error);
+
     const status =
       error.message === "UNAUTHORIZED" ? 401 :
       error.message === "FORBIDDEN" ? 403 :
-      error.message === "USER_NOT_FOUND" ? 404 : 500;
+      error.code === "auth/user-not-found" ? 404 :
+      500;
 
     return res.status(status).json({
+      success: false,
       error:
-        error.message === "USER_NOT_FOUND"
+        status === 404
           ? "User not found"
           : "Unable to update user"
     });
