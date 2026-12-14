@@ -1,7 +1,6 @@
-
 import {
-  adminAuth,
-  adminDb
+  adminDb,
+  verifyUser
 } from "../_lib/firebaseAdmin.js";
 
 import {
@@ -24,9 +23,7 @@ export default async function handler(req, res) {
   if (!allowed) return;
 
   try {
-    const authorization = req.headers.authorization || "";
-    const token = authorization.slice(7);
-    const user = await adminAuth.verifyIdToken(token);
+    const user = await verifyUser(req);
 
     const {
       planId,
@@ -93,8 +90,38 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error("Subscription request error:", error);
 
-    return res.status(500).json({
-      error: "Unable to submit subscription request"
+    const code = error.code || "";
+    const message = error.message || "";
+
+    let status = 500;
+    let errorMessage = "Unable to submit subscription request";
+
+    if (
+      message === "UNAUTHORIZED" ||
+      code === "auth/argument-error" ||
+      code === "auth/id-token-expired" ||
+      code === "auth/invalid-id-token" ||
+      code === "auth/id-token-revoked"
+    ) {
+      status = 401;
+      errorMessage = "Unauthorized";
+    } else if (
+      message === "FORBIDDEN" ||
+      message === "ACCOUNT_SUSPENDED" ||
+      code === "auth/user-disabled"
+    ) {
+      status = 403;
+      errorMessage = "Access denied";
+    } else if (message === "PLAN_NOT_FOUND") {
+      status = 404;
+      errorMessage = "Subscription plan not found";
+    } else if (message === "INVALID_SUBSCRIPTION_REQUEST") {
+      status = 400;
+      errorMessage = "Invalid subscription request";
+    }
+
+    return res.status(status).json({
+      error: errorMessage
     });
   }
 }
