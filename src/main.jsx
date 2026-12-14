@@ -19,6 +19,7 @@ import Login from "./pages/Login.jsx";
 import Home from "./pages/Home.jsx";
 import Browser from "./pages/Browser.jsx";
 import Chat from "./pages/Chat.jsx";
+import Points from "./pages/Points.jsx";
 
 import { createUserProfile } from "./services/profileService.js";
 
@@ -81,9 +82,7 @@ function App() {
       <div className="nexora-loading">
         <h2>NEXORA</h2>
         <p>{profileError}</p>
-        <button
-          onClick={() => auth && signOut(auth)}
-        >
+        <button onClick={() => auth && signOut(auth)}>
           تسجيل الخروج
         </button>
       </div>
@@ -123,6 +122,11 @@ function App() {
         <Route
           path="/chat"
           element={protectedPage(<Chat />)}
+        />
+
+        <Route
+          path="/points"
+          element={protectedPage(<Points />)}
         />
 
         <Route
