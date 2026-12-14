@@ -8,7 +8,11 @@ import {
   Navigate
 } from "react-router-dom";
 
-import { onAuthStateChanged } from "firebase/auth";
+import {
+  onAuthStateChanged,
+  signOut
+} from "firebase/auth";
+
 import { auth } from "./firebase.js";
 
 import Login from "./pages/Login.jsx";
@@ -77,8 +81,10 @@ function App() {
       <div className="nexora-loading">
         <h2>NEXORA</h2>
         <p>{profileError}</p>
-        <button onClick={() => auth?.signOut?.()}>
-          Retry
+        <button
+          onClick={() => auth && signOut(auth)}
+        >
+          تسجيل الخروج
         </button>
       </div>
     );
