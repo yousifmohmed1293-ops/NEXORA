@@ -20,10 +20,13 @@ import Home from "./pages/Home.jsx";
 import Browser from "./pages/Browser.jsx";
 import Chat from "./pages/Chat.jsx";
 import Points from "./pages/Points.jsx";
+import Admin from "./pages/Admin.jsx";
 
 import { createUserProfile } from "./services/profileService.js";
 
 import "./styles.css";
+
+const OWNER_UID = "XrgnvBSxhxSxYdMVE4implc2Iee2";
 
 function LoadingScreen() {
   return (
@@ -95,6 +98,17 @@ function App() {
     return page;
   }
 
+  function ownerPage(page) {
+    if (loading) return <LoadingScreen />;
+    if (!user) return <Navigate to="/login" replace />;
+
+    if (user.uid !== OWNER_UID) {
+      return <Navigate to="/" replace />;
+    }
+
+    return page;
+  }
+
   return (
     <BrowserRouter>
       <Routes>
@@ -127,6 +141,11 @@ function App() {
         <Route
           path="/points"
           element={protectedPage(<Points />)}
+        />
+
+        <Route
+          path="/admin"
+          element={ownerPage(<Admin />)}
         />
 
         <Route
