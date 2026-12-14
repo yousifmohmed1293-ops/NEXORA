@@ -1,5 +1,6 @@
 
 import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
 import {
   Sparkles,
   Globe,
@@ -11,31 +12,27 @@ import {
   X,
   ExternalLink,
   MessageSquare,
-  Plus,
   PanelRight,
   Zap,
   Lock,
   Monitor,
-  History,
   Paperclip,
   Send,
   Command,
 } from "lucide-react";
 import "./styles.css";
 
-export default function App() {
+function App() {
   const [url, setUrl] = useState("");
   const [activeUrl, setActiveUrl] = useState("");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
-  const [browserError, setBrowserError] = useState(false);
   const [showAssistant, setShowAssistant] = useState(true);
   const [showMenu, setShowMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
 
   function openWebsite(e) {
     e.preventDefault();
-
     let address = url.trim();
     if (!address) return;
 
@@ -45,7 +42,6 @@ export default function App() {
 
     setActiveUrl(address);
     setUrl(address);
-    setBrowserError(false);
   }
 
   function sendMessage(e) {
@@ -67,7 +63,6 @@ export default function App() {
   function resetBrowser() {
     setActiveUrl("");
     setUrl("");
-    setBrowserError(false);
   }
 
   return (
@@ -114,7 +109,7 @@ export default function App() {
 
         <div className="top-actions">
           <span className="online-status">
-            <i></i> النظام جاهز
+            <i></i> الواجهة جاهزة
           </span>
           <button
             className="icon-button settings-button"
@@ -174,25 +169,22 @@ export default function App() {
           </div>
 
           <div className="toolbar-right">
-            <button
-              className="tool-button"
-              onClick={resetBrowser}
-              title="الصفحة الرئيسية"
-            >
+            <button className="tool-button" onClick={resetBrowser}>
               <Globe size={16} />
             </button>
             <button
               className="tool-button"
               onClick={() => setShowAssistant(!showAssistant)}
-              title="إظهار أو إخفاء المساعد"
             >
               <PanelRight size={16} />
             </button>
             <button
               className="tool-button"
-              onClick={() => activeUrl && window.open(activeUrl, "_blank", "noopener,noreferrer")}
+              onClick={() =>
+                activeUrl &&
+                window.open(activeUrl, "_blank", "noopener,noreferrer")
+              }
               disabled={!activeUrl}
-              title="فتح في نافذة جديدة"
             >
               <ExternalLink size={16} />
             </button>
@@ -207,33 +199,13 @@ export default function App() {
                   <Shield size={14} />
                   <span>{activeUrl}</span>
                 </div>
-                {browserError ? (
-                  <div className="browser-empty">
-                    <Globe size={42} />
-                    <h3>تعذر عرض الموقع</h3>
-                    <p>
-                      قد يمنع الموقع فتحه داخل نافذة NEXORA.
-                      يمكنك فتحه في نافذة جديدة.
-                    </p>
-                    <button
-                      className="primary-button"
-                      onClick={() =>
-                        window.open(activeUrl, "_blank", "noopener,noreferrer")
-                      }
-                    >
-                      <ExternalLink size={16} /> فتح الموقع خارجياً
-                    </button>
-                  </div>
-                ) : (
-                  <iframe
-                    key={activeUrl}
-                    title="NEXORA Browser"
-                    src={activeUrl}
-                    onError={() => setBrowserError(true)}
-                    referrerPolicy="no-referrer"
-                    allow="fullscreen; clipboard-read; clipboard-write"
-                  />
-                )}
+                <iframe
+                  key={activeUrl}
+                  title="NEXORA Browser"
+                  src={activeUrl}
+                  referrerPolicy="no-referrer"
+                  allow="fullscreen"
+                />
               </div>
             ) : (
               <div className="browser-welcome">
@@ -244,18 +216,9 @@ export default function App() {
                 <h2>مرحباً بك في NEXORA</h2>
                 <p>اكتب رابط أي موقع في شريط البحث للبدء.</p>
                 <div className="quick-features">
-                  <div>
-                    <Zap size={18} />
-                    <span>تصفح سريع</span>
-                  </div>
-                  <div>
-                    <Sparkles size={18} />
-                    <span>مساعد ذكي</span>
-                  </div>
-                  <div>
-                    <Shield size={18} />
-                    <span>واجهة آمنة</span>
-                  </div>
+                  <div><Zap size={18} /><span>تصفح سريع</span></div>
+                  <div><Sparkles size={18} /><span>مساعد ذكي</span></div>
+                  <div><Shield size={18} /><span>واجهة آمنة</span></div>
                 </div>
               </div>
             )}
@@ -306,9 +269,7 @@ export default function App() {
                         key={index}
                         className={`chat-message ${message.role}`}
                       >
-                        {message.role === "assistant" && (
-                          <Sparkles size={15} />
-                        )}
+                        {message.role === "assistant" && <Sparkles size={15} />}
                         <p>{message.text}</p>
                       </div>
                     ))}
@@ -358,7 +319,7 @@ export default function App() {
             <div className="modal-icon"><Shield size={27} /></div>
             <h2>لوحة تحكم المالك</h2>
             <p>
-              لوحة المالك ستحتاج إلى تسجيل دخول آمن والتحقق من الصلاحيات
+              لوحة المالك تحتاج إلى تسجيل دخول آمن والتحقق من الصلاحيات
               على الخادم قبل تفعيلها.
             </p>
             <button
@@ -373,3 +334,9 @@ export default function App() {
     </main>
   );
 }
+
+createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
